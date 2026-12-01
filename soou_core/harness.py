@@ -134,7 +134,20 @@ def _run_validators(cwd, base=None, detalle: dict | None = None):
     """Validadores detectables sobre el worktree. Devuelve [(nombre, ok, resumen)]
     con ok = True (aprobado), False (fallo) o None (no se pudo ejecutar). Con
     `detalle`, guarda ahi la cola completa de la salida de cada validador que
-    fallo: el resumen de 4 lineas no alcanza para que un agente lo corrija."""
+    fallo: el resumen de 4 lineas no alcanza para que un agente lo corrija.
+
+    El bytecode va a una cache temporal propia de esta validacion: con los .pyc
+    en el worktree, una reparacion que reescribia un archivo en el mismo segundo
+    y con el mismo tamano dejaba valido el .pyc viejo y los tests corrian el
+    codigo ANTERIOR (ademas ensuciaba el worktree con __pycache__)."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="soou-pyc-") as cache:
+        env = _entorno_validador()
+        env["PYTHONPYCACHEPREFIX"] = cache
+        return _correr_validadores(cwd, base, detalle, env)
+
+
+def _correr_validadores(cwd, base, detalle, env):
     checks = []
     try:
         # con checkpoints por paso el trabajo ya esta commiteado: se compara contra
@@ -153,7 +166,7 @@ def _run_validators(cwd, base=None, detalle: dict | None = None):
         try:
             c = subprocess.run([sys.executable, "-m", "compileall", "-q", "-x",
                                 r"(node_modules|\.git|\.venv|venv)", "."], cwd=cwd,
-                               capture_output=True, text=True, timeout=120)
+                               capture_output=True, text=True, timeout=120, env=env)
             checks.append(("py compile", c.returncode == 0,
                            ((c.stdout + c.stderr).strip() or "ok")[:300]))
             if c.returncode != 0 and detalle is not None:
@@ -167,7 +180,7 @@ def _run_validators(cwd, base=None, detalle: dict | None = None):
         try:
             r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
                                timeout=VALIDATOR_TIMEOUT, encoding="utf-8", errors="replace",
-                               env=_entorno_validador())
+                               env=env)
             salida = (r.stdout + "\n" + r.stderr).strip().splitlines()
             checks.append((nombre, r.returncode == 0,
                            (" | ".join(l.strip() for l in salida[-4:] if l.strip()) or "ok")[:400]))
