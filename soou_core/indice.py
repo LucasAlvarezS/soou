@@ -221,11 +221,16 @@ CONCEPT_TYPES = {"concept", "reference", "decision", "person", "event"}
 
 def source_files(meta: dict) -> list[Path]:
     """Rutas de archivo reales referenciadas en 'sources' (ignora URLs)."""
-    raw = meta.get("sources", "").strip().strip("[]")
+    raw = meta.get("sources") or ""
+    items = raw if isinstance(raw, list) else str(raw).strip().strip("[]").split(",")
     paths = []
-    for s in raw.split(","):
+    for s in items:
+        s = str(s)
         s = s.strip()
         if not s or s.startswith("http"):
+            continue
+        if Path(s).is_absolute():          # scan --root con otra carpeta: ruta absoluta
+            paths.append(Path(s))
             continue
         p = (rutas.ROOT.parent / s)
         # scan las guarda relativas a la carpeta de proyectos (ROOT.parent);
@@ -258,6 +263,25 @@ def calcular_src_hash(paths) -> str | None:
     return h.hexdigest()
 
 
+def calcular_src_hashes(paths) -> list:
+    """sha256 (hex) de cada fuente por separado; None en la que falta o no se lee.
+    Con varias fuentes permite juzgar las que existen aunque falte alguna."""
+    import hashlib
+    out = []
+    for p in paths:
+        try:
+            out.append(hashlib.sha256(Path(p).read_bytes()).hexdigest()
+                       if Path(p).is_file() else None)
+        except OSError:
+            out.append(None)
+    return out
+
+
+def _lista_meta(meta: dict, clave: str) -> list:
+    raw = str(meta.get(clave) or "").strip().strip("[]")
+    return [x.strip().lower() for x in raw.split(",") if x.strip()]
+
+
 def _stale_por_mtime(meta: dict) -> bool:
     """Criterio viejo: alguna fuente existente tiene mtime posterior a src_mtime."""
     stored = meta.get("src_mtime")
@@ -276,19 +300,25 @@ def _stale_por_mtime(meta: dict) -> bool:
 def is_stale(note: dict) -> bool:
     """True si alguna fuente de la nota cambio despues de registrarla.
 
-    Con `src_hash` en el frontmatter decide el contenido: obsoleta solo si el
-    hash actual difiere (un touch o una copia que conserva bytes no cuenta).
-    Si falta alguna fuente el hash no es recalculable: la ausente no cuenta como
-    cambio y las que existen se juzgan por `src_mtime`, si la nota lo tiene.
-    Sin `src_hash` se conserva el criterio por mtime."""
+    Con hash en el frontmatter decide SOLO el contenido: un touch o una copia
+    que conserva los bytes no cuenta, y una fuente ausente tampoco.
+    - `src_hashes` (uno por fuente): obsoleta si alguna fuente que existe
+      cambio; las ausentes se ignoran.
+    - solo `src_hash` (concatenado): si falta una fuente no es recalculable y
+      no se puede afirmar un cambio, asi que no se marca. Antes se volvia a
+      comparar el mtime y un touch en otra fuente la marcaba (revision del run).
+    Sin hash se conserva el criterio por mtime."""
     meta = note["meta"]
+    fuentes = source_files(meta)
+    por_fuente = _lista_meta(meta, "src_hashes")
+    if por_fuente and len(por_fuente) == len(fuentes):
+        actuales = calcular_src_hashes(fuentes)
+        return any(a is not None and a != g for a, g in zip(actuales, por_fuente))
     guardado = str(meta.get("src_hash") or "").strip().lower()
     if not guardado:
         return _stale_por_mtime(meta)
-    actual = calcular_src_hash(source_files(meta))
-    if actual is not None:
-        return actual != guardado
-    return _stale_por_mtime(meta)
+    actual = calcular_src_hash(fuentes)
+    return actual is not None and actual != guardado
 
 
 def sellar_hash(nota: dict, aplicar: bool = False) -> str | None:
@@ -322,7 +352,10 @@ def sellar_hash(nota: dict, aplicar: bool = False) -> str | None:
         actual = parse_note(ruta)["meta"]
         if str(actual.get("pinned", "")).lower() == "true" or actual.get("src_hash"):
             return None
-        ruta.write_text(raw[:fin] + f"\nsrc_hash: {valor}" + raw[fin:], encoding="utf-8")
+        extra = f"\nsrc_hash: {valor}"
+        if len(fuentes) > 1:            # por fuente: se juzgan aunque falte alguna
+            extra += "\nsrc_hashes: [" + ", ".join(calcular_src_hashes(fuentes)) + "]"
+        ruta.write_bytes((raw[:fin] + extra + raw[fin:]).encode("utf-8"))
     return valor
 
 

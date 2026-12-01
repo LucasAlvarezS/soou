@@ -96,9 +96,12 @@ def proyectos(notas: list) -> dict:
         if n["meta"].get("type") != "project":
             continue
         fuentes = n["meta"].get("sources") or []
-        fuentes = fuentes if isinstance(fuentes, list) else [fuentes]
+        if not isinstance(fuentes, list):      # parse_note lo deja como texto "[a, b]"
+            fuentes = [x.strip() for x in str(fuentes).strip().strip("[]").split(",") if x.strip()]
         for f in fuentes:
             partes = [p for p in re.split(r"[\\/]", str(f)) if p]
+            if partes and Path(str(f)).is_absolute():    # scan --root: ruta absoluta
+                partes = partes[-1:]
             lista = out.setdefault(_clave(partes[0]), []) if partes else None
             if lista is not None and n not in lista:
                 lista.append(n)

@@ -814,6 +814,19 @@ def _motivo_para_no_escanear(root: Path, force: bool):
     return None
 
 
+def _ruta_fuente(p: Path, root: Path) -> str:
+    """Como se anota una fuente de scan. Relativa a la carpeta de proyectos por
+    defecto (la que contiene soou), que es contra la que se resuelve despues;
+    con `--root` en otro lado, absoluta: antes quedaba relativa a esa raiz, no se
+    resolvia y sus cambios nunca se detectaban (hallazgo de la revision cruzada)."""
+    try:
+        if root.resolve() == rutas.ROOT.parent.resolve():
+            return p.relative_to(root).as_posix()
+    except (OSError, ValueError):
+        pass
+    return p.resolve().as_posix()
+
+
 def cmd_scan(args):
     root = Path(args.root).expanduser().resolve()
     if not root.exists():
@@ -853,7 +866,7 @@ def cmd_scan(args):
         pslug = indice.slugify(d.name)
         vert = router.classify_vertical(d.name)
         area = router.classify_area(d.name)
-        rel_root = d.relative_to(root).as_posix()
+        rel_root = _ruta_fuente(d, root)
 
         # arista frontend<->worker del mismo vertical
         pair_links = ""
@@ -900,7 +913,7 @@ def cmd_scan(args):
             note = rutas.WIKI / area / f"{mslug}.md"
             if write_generated(note,
                 f"---\nname: {mslug}\narea: {area}\ntype: doc\n"
-                f"sources: [{(d.relative_to(root)/relmd).as_posix()}]\n"
+                f"sources: [{_ruta_fuente(md, root)}]\n"
                 f"src_mtime: {mtime}\n"
                 + (f"src_hash: {src_hash}\n" if src_hash else "") +
                 f"pinned: false\ngenerated: scan\nupdated: {indice.today()}\n---\n\n"

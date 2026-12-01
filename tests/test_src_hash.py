@@ -18,7 +18,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 import soou  # noqa: E402
-from soou_core import destilado, indice, rutas  # noqa: E402
+from soou_core import contexto, destilado, indice, rutas  # noqa: E402
 
 NOMBRES = ("ROOT", "WIKI", "SOURCES", "SESSIONS", "DB_PATH", "CONFIG_PATH")
 BASE = 1_700_000_000          # mtime fijo y anterior a "ahora"
@@ -51,13 +51,16 @@ class _Datos(unittest.TestCase):
     def touch(self, f, mtime=BASE + 1000):
         os.utime(f, (mtime, mtime))
 
-    def nota(self, nombre, fuentes, src_mtime=BASE, src_hash=None, pinned="false"):
+    def nota(self, nombre, fuentes, src_mtime=BASE, src_hash=None, pinned="false",
+             src_hashes=None):
         lineas = ["---", f"name: {nombre}", "area: code", "type: doc",
                   "sources: [" + ", ".join(f"proj/{f}" for f in fuentes) + "]"]
         if src_mtime is not None:
             lineas.append(f"src_mtime: {src_mtime}")
         if src_hash:
             lineas.append(f"src_hash: {src_hash}")
+        if src_hashes:
+            lineas.append("src_hashes: [" + ", ".join(src_hashes) + "]")
         lineas += [f"pinned: {pinned}", "updated: 2026-12-01", "---", "", "# cuerpo", ""]
         p = rutas.WIKI / "code" / f"{nombre}.md"
         p.write_text("\n".join(lineas), encoding="utf-8")
@@ -122,7 +125,8 @@ class VariasFuentesTests(_Datos):
         super().setUp()
         self.a = self.fuente("a.md", b"uno")
         self.b = self.fuente("b.md", b"dos")
-        self.p = self.nota("n", ["a.md", "b.md"], src_hash=self.sha(b"uno", b"dos"))
+        self.p = self.nota("n", ["a.md", "b.md"], src_hash=self.sha(b"uno", b"dos"),
+                           src_hashes=[self.sha(b"uno"), self.sha(b"dos")])
 
     def test_touch_de_todas_sin_cambio_no_es_obsoleta(self):
         self.touch(self.a)
@@ -139,13 +143,31 @@ class VariasFuentesTests(_Datos):
         self.touch(self.a, BASE)            # mtime igual al registrado
         self.assertFalse(indice.is_stale(self.leer(self.p)))
 
-    def test_falta_una_y_la_otra_cambio_cae_al_mtime(self):
-        # sin la fuente ausente el hash no es recalculable: la que existe se
-        # juzga por src_mtime, y la ausente sigue sin contar como cambio
+    def test_falta_una_y_la_otra_cambio_se_juzga_por_su_hash(self):
+        # con un hash por fuente, la que existe se compara por contenido aunque
+        # falte la otra; el mtime ya no decide nada
         self.b.unlink()
         self.a.write_bytes(b"otro")
-        self.touch(self.a)
+        os.utime(self.a, (BASE, BASE))
         self.assertTrue(indice.is_stale(self.leer(self.p)))
+
+    def test_falta_una_y_tocan_la_otra_sin_cambio_no_es_obsoleta(self):
+        # hallazgo de la revision cruzada: antes caia al mtime y un touch la marcaba
+        self.b.unlink()
+        self.touch(self.a)
+        self.assertFalse(indice.is_stale(self.leer(self.p)))
+        solo_concat = self.nota("c", ["a.md", "b.md"], src_hash=self.sha(b"uno", b"dos"))
+        self.assertFalse(indice.is_stale(self.leer(solo_concat)),
+                         "sin hash por fuente no se puede afirmar un cambio: no se marca")
+
+    def test_sellar_varias_fuentes_guarda_un_hash_por_fuente(self):
+        n = self.nota("v", ["a.md", "b.md"])
+        indice.sellar_hashes(aplicar=True)
+        meta = self.leer(n)["meta"]
+        self.assertEqual(meta["src_hashes"], f"[{self.sha(b'uno')}, {self.sha(b'dos')}]")
+        self.b.unlink()
+        self.touch(self.a)
+        self.assertFalse(indice.is_stale(self.leer(n)))
 
     def test_falta_una_sin_src_mtime_no_es_obsoleta(self):
         p = self.nota("m", ["a.md", "b.md"], src_mtime=None, src_hash=self.sha(b"uno", b"dos"))
@@ -236,6 +258,13 @@ class EscrituraTests(_Datos):
         doc = next(n for n in notas if n["meta"].get("type") == "doc")
         self.assertEqual(doc["meta"]["src_hash"], self.sha(b"# Repo\n\ntexto\n"))
         self.assertTrue(doc["meta"]["src_mtime"].isdigit())
+        # hallazgo de la revision cruzada: con --root fuera de la carpeta por
+        # defecto la fuente no se resolvia y los cambios nunca se detectaban
+        (repo / "README.md").write_bytes(b"# Repo\n\notro\n")
+        self.assertTrue(indice.is_stale(doc))
+        proy = next(n for n in notas if n["meta"].get("type") == "project")
+        self.assertEqual(contexto.proyecto_de(repo, notas)[0]["name"], proy["name"],
+                         "la nota de proyecto sigue mapeando su carpeta")
 
     def test_ingest_guarda_src_hash_y_detecta_cambios_de_contenido(self):
         origen = self.fuente("doc.md", b"contenido")
