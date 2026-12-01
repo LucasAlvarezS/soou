@@ -71,6 +71,23 @@ def texto_contexto(e: dict) -> str:
     return t
 
 
+def texto_orquestando(e: dict) -> str:
+    """Primera linea de un run: que se orquesta, a que nivel y con quien."""
+    que = " ".join((e.get("tarea") or "").split())
+    agente = (e.get("preferido") or "") + (f"·{e['modelo_preferido']}"
+                                           if e.get("modelo_preferido") else "")
+    partes = [f"soou > orquestando «{que[:70]}{'…' if len(que) > 70 else ''}»",
+              f"nivel {e.get('nivel', '?')}"]
+    if e.get("plan"):
+        partes.append("con plan")
+    if agente:
+        partes.append(agente + (f" -> fallback {', '.join(e['fallback'])}"
+                                if e.get("fallback") else ""))
+    partes.append("escribe en worktree aparte" if e.get("escritura") else "solo lectura")
+    partes.append(f"run {eventos.corto(e.get('run', ''))}")
+    return " · ".join(partes)
+
+
 # --------------------------------------------------------------- vista en vivo
 
 class VistaEnVivo:
@@ -101,6 +118,8 @@ class VistaEnVivo:
         rid = eventos.corto(e.get("run", ""))
         if t == "lanzado":
             self._linea(f"soou > run {rid} lanzado en segundo plano ({e.get('origen', '')})")
+        elif t == "run_inicio" and not self.repetir and (e.get("tipo_run") or "run") == "run":
+            self._linea(texto_orquestando(e))
         elif t == "run_inicio" and (self.mostrar_inicio or self.repetir):
             que = e.get("tarea", "")
             self._linea(f"soou > {e.get('tipo_run') or 'run'} «{' '.join(que.split())[:70]}» · "
@@ -445,6 +464,41 @@ def cmd_consultas(args):
            f"«{f.get('prompt', '')[:70]}»")
 
 
+# --------------------------------------------------------------- barra de estado
+
+def linea_barra() -> str:
+    """Una linea para la statusLine de Claude Code: lo que soou hace AHORA.
+    Corriendo > esperando tu decision > nada."""
+    activos = eventos.activos(15)
+    if activos:
+        s = activos[0]
+        verbo = "destilando" if s["tipo"] == "destilado" else "orquestando"
+        texto = f"soou · {verbo} {eventos.linea_estado(s)}"
+        if len(activos) > 1:
+            texto += f" · +{len(activos) - 1} más"
+        return texto
+    for rid in eventos.runs(15):
+        s = eventos.resumen(rid)
+        if s["decision_pendiente"]:
+            c = eventos.corto(rid)
+            return f"soou · run {c} espera tu decisión -> soou review {c}"
+    return "soou · sin runs en curso"
+
+
+def cmd_statusline(args):
+    """statusLine de Claude Code. Nunca falla: una barra rota molesta mas que
+    una vacia."""
+    try:
+        texto = linea_barra()
+    except Exception:
+        texto = "soou"
+    try:                       # Claude Code lee UTF-8; la consola de Windows seria cp1252
+        sys.stdout.buffer.write((texto + "\n").encode("utf-8"))
+        sys.stdout.flush()
+    except Exception:
+        _p(texto)
+
+
 # --------------------------------------------------------------- aviso en el CLI del agente
 
 def lineas_aviso() -> list:
@@ -452,7 +506,9 @@ def lineas_aviso() -> list:
     terminaron desde el ultimo aviso (cada uno se anuncia una sola vez)."""
     out = []
     for s in eventos.activos()[:3]:
-        out.append(f"soou · {eventos.linea_estado(s)} (soou watch {eventos.corto(s['run'])})")
+        verbo = "destilando" if s["tipo"] == "destilado" else "orquestando"
+        out.append(f"soou · {verbo} {eventos.linea_estado(s)} "
+                   f"(soou watch {eventos.corto(s['run'])})")
     for s in eventos.por_avisar()[:3]:
         c = eventos.corto(s["run"])
         if s["decision_pendiente"]:

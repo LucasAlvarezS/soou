@@ -515,6 +515,20 @@ class HooksTests(unittest.TestCase):
         self.assertIn(" capture", hooks["PreCompact"][0]["hooks"][0]["command"])
         shutil.rmtree(home, ignore_errors=True)
 
+    def test_agrega_la_barra_de_estado_sin_pisar_una_propia(self):
+        for previa, esperada in ((None, " statusline"), ({"type": "command", "command": "mia"}, "mia")):
+            home = Path(tempfile.mkdtemp())
+            (home / ".claude").mkdir()
+            if previa:
+                (home / ".claude" / "settings.json").write_text(
+                    json.dumps({"statusLine": previa}), encoding="utf-8")
+            with patch.object(Path, "home", return_value=home), \
+                 patch.object(soou.shutil, "which", return_value="claude"):
+                soou._install_claude_hooks(force=True)
+            datos = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+            self.assertIn(esperada, datos["statusLine"]["command"])
+            shutil.rmtree(home, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

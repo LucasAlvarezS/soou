@@ -1190,6 +1190,9 @@ def main():
     g.add_argument("--discard", action="store_true", help="descarta la rama y el worktree")
     p.set_defaults(func=visor.cmd_review)
 
+    p = sub.add_parser("statusline", help="una linea de estado para la statusLine de Claude Code")
+    p.set_defaults(func=visor.cmd_statusline)
+
     p = sub.add_parser("consultas", help="que consultaron los agentes al cerebro y que recibieron")
     p.add_argument("--dias", type=int, default=7)
     p.add_argument("-n", type=int, default=10, help="cuantas ultimas mostrar")

@@ -705,6 +705,7 @@ def _cmd_run(args):
         eventos.emitir(run_id, "run_inicio", tarea=prompt, nivel=level, tier=tier, flujo=flow,
                        origen=getattr(args, "origen", None) or "cli", escritura=allow_write,
                        plan=es_plan, perfil=cfg["profile"], preferido=pref,
+                       modelo_preferido=pref_model,
                        fallback=[a.name for a in avail[1:]], cwd=os.getcwd())
     if getattr(args, "plan", False):
         # --plan EXPLÍCITO: el usuario lo pidió → descomponer siempre (el gate por nivel

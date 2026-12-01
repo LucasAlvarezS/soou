@@ -128,6 +128,36 @@ class AvisoTests(_Base):
         self.assertTrue(any("2222" in l and "review" in l for l in lineas))
         self.assertFalse(any("2222" in l for l in visor.lineas_aviso()))
 
+    def test_la_barra_de_estado_dice_que_se_orquesta(self):
+        self.assertEqual(visor.linea_barra(), "soou · sin runs en curso")
+        eventos.emitir("run-p-1212", "run_inicio", tarea="x", nivel="complex")
+        eventos.emitir("run-p-1212", "run_fin", estado="ok", decision_pendiente=True)
+        self.assertIn("1212 espera tu decisión", visor.linea_barra())
+        eventos.emitir("run-a-3434", "run_inicio", tarea="migrar la base", nivel="complex")
+        eventos.emitir("run-a-3434", "agente_inicio", agente="codex", modelo="m")
+        barra = visor.linea_barra()
+        self.assertTrue(barra.startswith("soou · orquestando run 3434"), barra)
+        self.assertIn("codex", barra)
+        crudo = io.BytesIO()
+        salida = io.TextIOWrapper(crudo, encoding="cp1252")
+        with patch.object(sys, "stdout", salida):
+            visor.cmd_statusline(argparse.Namespace())
+        self.assertIn("orquestando", crudo.getvalue().decode("utf-8"), "sale en UTF-8")
+
+    def test_el_aviso_del_hook_dice_orquestando(self):
+        eventos.emitir("run-a-5656", "run_inicio", tarea="t", nivel="complex")
+        self.assertTrue(any(l.startswith("soou · orquestando run 5656")
+                            for l in visor.lineas_aviso()))
+
+    def test_linea_de_arranque_del_run(self):
+        t = visor.texto_orquestando({"run": "run-x-7878", "tarea": "agrega resta", "nivel": "complex",
+                                     "plan": True, "preferido": "claude-code",
+                                     "modelo_preferido": "sonnet", "fallback": ["codex"],
+                                     "escritura": True})
+        self.assertEqual(t, "soou > orquestando «agrega resta» · nivel complex · con plan · "
+                            "claude-code·sonnet -> fallback codex · escribe en worktree aparte"
+                            " · run 7878")
+
     def test_un_destilado_terminado_no_se_anuncia(self):
         eventos.emitir("run-d-3333", "run_inicio", tarea="distill", tipo_run="destilado")
         eventos.emitir("run-d-3333", "run_fin", estado="ok")

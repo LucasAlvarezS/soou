@@ -105,9 +105,17 @@ def _install_claude_hooks(force: bool = False) -> str:
     py = sys.executable
     hooks = data.setdefault("hooks", {})
     ya = "soou.py" in json.dumps(hooks)
+    # barra de estado: "soou · orquestando run X · paso 1/2 ..." mientras corre un
+    # run. Solo si el usuario no tiene una propia: nunca se pisa.
+    barra = "statusLine" not in data
+    if barra:
+        data["statusLine"] = {"type": "command", "command": f'"{py}" "{script}" statusline'}
     if ya and not force:
+        if barra:
+            settings.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return ("los hooks de soou ya estan en ~/.claude/settings.json; no se duplican "
-                "(usa: soou.py status --repair para refrescar sus rutas).")
+                "(usa: soou.py status --repair para refrescar sus rutas)."
+                + (" Barra de estado de soou agregada." if barra else ""))
     if ya:
         _purgar_hooks_soou(hooks)     # reemplazo limpio, sin acumular rutas viejas
     # Solo los hooks POR SESION. Los por-turno (UserPromptSubmit->recall y
