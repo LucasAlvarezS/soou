@@ -17,7 +17,9 @@ def read_hook_stdin() -> dict:
     if sys.stdin.isatty():
         return {}
     try:
-        raw = sys.stdin.read()
+        # el cliente manda UTF-8; sys.stdin en Windows decodifica cp1252 y
+        # corrompia los acentos del prompt (y con ellos el recall)
+        raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         return json.loads(raw) if raw.strip() else {}
     except Exception:
         return {}

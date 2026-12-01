@@ -91,6 +91,27 @@ class PrivacidadTests(unittest.TestCase):
         grafo.assert_not_called()
         self.assertEqual(out.getvalue(), "")
 
+    def test_aviso_visible_nombra_solo_notas_enviables(self):
+        import json
+        for aviso, esperado in ((True, True), (False, False)):
+            cfg = {**self.cfg, "hook_aviso": aviso}
+            with self._entorno(cfg), patch.object(soou.router, "log_classification"), \
+                    patch.object(soou.router, "classify_task", return_value=("T0", "", "")), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                soou.cmd_recall(argparse.Namespace(text=["zafiro", "gema"]))
+            salida = json.loads(out.getvalue())
+            self.assertEqual("systemMessage" in salida, esperado)
+            if esperado:
+                self.assertIn("receta-publica", salida["systemMessage"])
+                self.assertNotIn("salud-propia", salida["systemMessage"])
+                self.assertNotIn("finanzas-casa", salida["systemMessage"])
+
+    def test_stdin_del_hook_se_lee_como_utf8(self):
+        crudo = '{"prompt": "cómo sé"}'.encode("utf-8")
+        falso = io.TextIOWrapper(io.BytesIO(crudo), encoding="cp1252")
+        with patch.object(soou.sesiones.sys, "stdin", falso):
+            self.assertEqual(soou.sesiones.read_hook_stdin()["prompt"], "cómo sé")
+
 
 if __name__ == "__main__":
     unittest.main()

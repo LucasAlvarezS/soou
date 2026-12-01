@@ -683,6 +683,11 @@ def cmd_recall(args):
 
     out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                   "additionalContext": "\n".join(lines)}}
+    # aviso visible en el CLI del agente: systemMessage lo ve el usuario, no el modelo
+    if config.load_config().get("hook_aviso", True):
+        nombres = [pz.nombre for pz in paq.piezas]
+        out["systemMessage"] = (f"🧠 soou · {len(nombres)} nota(s): " + ", ".join(nombres[:4])
+                                + (" …" if len(nombres) > 4 else ""))
     print(json.dumps(out, ensure_ascii=False))
 
 
