@@ -108,6 +108,21 @@ def reasoning_destilado(agent_name):
     return _para_destilado("reasoning", agent_name)
 
 
+def _para_plan(tabla: str, agent_name):
+    m = (load_config().get(tabla) or {}).get(agent_name) or {}
+    return m.get("plan") or m.get("contextual")
+
+
+def modelo_plan(agent_name):
+    """Modelo del Planner: `models.<agente>.plan`; si falta, el de `contextual`.
+    Descomponer no necesita frontier: con opus, solo el plan costaba ~$0.22."""
+    return _para_plan("models", agent_name)
+
+
+def reasoning_plan(agent_name):
+    return _para_plan("reasoning", agent_name)
+
+
 def _budget_today() -> int:
     """Runs de agente consumidos hoy (0 si no hay ledger o falla la lectura)."""
     try:

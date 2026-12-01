@@ -62,6 +62,10 @@ def texto_contexto(e: dict) -> str:
     t = (f"{len(notas)} nota(s) · {_k(e.get('usados'))}/{_k(e.get('presupuesto'))} car")
     if e.get("fuera"):
         t += f" · {e['fuera']} fuera por presupuesto/tope"
+    if e.get("ajenas"):
+        t += f" · {e['ajenas']} de otros proyectos fuera"
+    if e.get("estricto"):
+        t += " · repo no registrado: solo notas generales"
     if notas:
         t += " — " + ", ".join(notas[:5]) + (" …" if len(notas) > 5 else "")
     return t

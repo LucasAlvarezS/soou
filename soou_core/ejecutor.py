@@ -342,8 +342,11 @@ def intentar(ad, req, intento: int = 0, reservado: bool = False):
     Reserva el presupuesto ANTES de lanzar (salvo que el llamador ya lo hizo)."""
     if not reservado and not config._budget_reserve(1):
         return _sin_presupuesto(ad, intento)
-    modelo = req.modelo or config._model_for(ad.name, req.nivel)
-    reasoning = req.reasoning or config._reasoning_for(ad.name, req.nivel)
+    plan = req.operacion == "plan"
+    modelo = (req.modelo or (config.modelo_plan(ad.name) if plan else None)
+              or config._model_for(ad.name, req.nivel))
+    reasoning = (req.reasoning or (config.reasoning_plan(ad.name) if plan else None)
+                 or config._reasoning_for(ad.name, req.nivel))
     ws = req.workspace
     punto = punto_de_control(ws) if ws and not req.conservar_parcial else None
     antes = _estado_git(ws)

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import os
 
-from soou_core import config, indice, router, vigencia
+from soou_core import config, indice, router, texto, vigencia
 
 PRESUPUESTO = 1600          # caracteres del bloque entero: ~5 notas, lo que mandaba run antes
 MAX_PIEZAS = 7
@@ -57,6 +57,7 @@ class Paquete:
     piezas: list = field(default_factory=list)
     excluidas: list = field(default_factory=list)     # (nombre, motivo)
     ranking: list = field(default_factory=list)       # [(rrf, nota)] sin privadas
+    estricto: bool = False      # repo git no registrado: solo notas generales
 
     @property
     def usados(self) -> int:
@@ -142,6 +143,67 @@ def _pertenencia(notas: list) -> dict:
     return out
 
 
+def en_repo_git(cwd) -> bool:
+    """La carpeta (o una madre) es un repo git. Tu home no lo es: alli el
+    contexto queda abierto; en un repo que soou no conoce, se vuelve estricto."""
+    if not cwd:
+        return False
+    try:
+        p = Path(cwd).resolve()
+    except OSError:
+        return False
+    return any((q / ".git").exists() for q in [p, *p.parents])
+
+
+def _familias(notas: list) -> set:
+    """Prefijos de nombre de los proyectos conocidos (proj-plataforma-x ->
+    plataforma-x): plataforma-x-almacenamiento es de ese proyecto aunque no lo
+    enlace."""
+    out = set()
+    for n in notas:
+        if n["meta"].get("type") == "project":
+            base = n["name"][5:] if n["name"].startswith("proj-") else n["name"]
+            if len(base) >= 4:
+                out.add(base)
+    return out
+
+
+def ligadas_a_proyecto(notas: list, pertenece: dict, adj: dict) -> dict:
+    """{nota: motivo} de las notas que son de ALGUN proyecto, con señales que no
+    dependen de que el proyecto este mapeado a una carpeta: enlace directo o a un
+    salto a una nota de proyecto, area `work`, o nombre de la familia de un
+    proyecto. Lo que no esta aqui es general (convenciones, herramientas, la
+    persona, temas personales)."""
+    familias = _familias(notas)
+    out = {}
+    for n in notas:
+        nm = n["name"]
+        t = n["meta"].get("type")
+        if t in ("persona", "rule"):
+            continue
+        if t == "project":
+            out[nm] = "nota de proyecto"
+        elif pertenece.get(nm):
+            out[nm] = "enlaza a " + sorted(pertenece[nm])[0]
+        elif n.get("area") == "work":
+            out[nm] = "area work"
+        elif any(nm.startswith(f + "-") for f in familias):
+            out[nm] = "familia " + next(f for f in familias if nm.startswith(f + "-"))
+        else:
+            vecinos = {p for nb in adj.get(nm, ()) for p in pertenece.get(nb, ())}
+            if vecinos and len(vecinos) < TRANSVERSAL:
+                out[nm] = "vecina de " + sorted(vecinos)[0]
+    return out
+
+
+MIN_TERMINOS_ESTRICTO = 2       # repo desconocido: una semilla comparte 2+ terminos con la tarea
+
+
+def _terminos_presentes(n: dict, terms: set) -> int:
+    """Terminos (con raiz, sin stopwords) de la tarea que aparecen en la nota."""
+    return len(terms & set(texto.tokenize(n["name"].replace("-", " ") + " " + n["body"])))
+
+
 def _fragmento(n: dict, recorte: int) -> str:
     # la etiqueta va DENTRO del fragmento: cuenta para el presupuesto
     marca = vigencia.etiqueta(n)
@@ -165,6 +227,17 @@ def armar_paquete(tarea: str, notas: list | None = None, *, cwd=None,
     propios = {n["name"] for n in proys}
     tarea_clave = _clave(tarea)
     mapa_reemplazos = vigencia.reemplazos(visibles)
+    # repo git que soou no conoce: solo notas generales. Una nota de proyecto
+    # entra solo si la tarea nombra ese proyecto. Tu home (no es repo) sigue abierto.
+    paq.estricto = not proys and en_repo_git(cwd)
+    ligadas = ligadas_a_proyecto(visibles, pertenece, adj) if paq.estricto else {}
+    terminos_tarea = set(texto.tokenize(tarea)) if paq.estricto else set()
+
+    def nombrada(nm: str) -> bool:
+        """La tarea nombra el proyecto (o la familia) de esta nota."""
+        claves = {_clave(p.replace("proj-", "")) for p in pertenece.get(nm, ())}
+        claves.add(_clave(ligadas.get(nm, "").split(" ", 1)[-1].replace("proj-", "")))
+        return any(c and len(c) >= 4 and c in tarea_clave for c in claves)
 
     vistos, pasaron = set(), set()
 
@@ -178,6 +251,16 @@ def armar_paquete(tarea: str, notas: list | None = None, *, cwd=None,
         if motivo:
             paq.excluidas.append((nm, motivo))
             return False
+        if paq.estricto:
+            if nm in ligadas and not nombrada(nm):
+                paq.excluidas.append((nm, f"de un proyecto ({ligadas[nm]}); este repo no es "
+                                          "un proyecto registrado"))
+                return False
+            if razon.startswith("semilla") and \
+                    _terminos_presentes(n, terminos_tarea) < min(MIN_TERMINOS_ESTRICTO,
+                                                                  len(terminos_tarea)):
+                paq.excluidas.append((nm, "poco relacionada con la tarea (repo no registrado)"))
+                return False
         suyos = pertenece.get(nm, set())
         ajeno = None
         if suyos and propios and not (suyos & propios):

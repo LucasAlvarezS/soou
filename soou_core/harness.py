@@ -31,9 +31,12 @@ def _brain_context(prompt: str, cwd=None, run_id: str = "", paso: str = "",
         # las excluidas por privacidad no se cuentan ni se nombran
         fuera = sum(1 for _, motivo in paq.excluidas
                     if "presupuesto" in motivo or "tope" in motivo)
+        ajenas = sum(1 for _, motivo in paq.excluidas
+                     if "proyecto" in motivo or "poco relacionada" in motivo)
         extra = {"indice": indice} if indice is not None else {}
         eventos.emitir(run_id, "contexto", paso=paso, notas=nombres, usados=paq.usados,
-                       presupuesto=paq.presupuesto, fuera=fuera, **extra)
+                       presupuesto=paq.presupuesto, fuera=fuera, ajenas=ajenas,
+                       estricto=paq.estricto, proyecto=paq.proyecto, **extra)
         eventos.consulta("run", prompt, nombres, paq.usados, paq.presupuesto, run_id=run_id)
     return contexto.como_prompt(paq)
 
@@ -61,16 +64,48 @@ def _plan_task(task: str, notes, run_id: str | None = None) -> list[str]:
         return [task]
     run_id = run_id or ejecutor.nuevo_run_id()
     req = contrato.TaskRequest(
-        tarea=("Descompone la tarea en 2 a 5 subtareas ORDENADAS, concretas y accionables.\n"
-               "Devuelve SOLO un array JSON de strings, sin texto extra.\n\n"
-               f"Tarea: {task}"),
+        tarea=PROMPT_PLAN.format(tarea=task),
         contexto=_brain_context(task, run_id=run_id, paso="plan"), modo="leer",
         nivel="complex", run_id=run_id, paso="plan", operacion="plan", timeout=600)
     res, _ = ejecutor.ejecutar_con_fallback(req, lista)
     subs = _parse_json_list(res.respuesta) if res else []
-    subs = subs[:5] if subs else [task]
-    eventos.emitir(run_id, "plan", subtareas=subs)
+    propuestas = subs[:5]
+    subs = _solo_pasos_que_cambian(propuestas) or [task]
+    descartados = [s for s in propuestas if s not in subs]
+    eventos.emitir(run_id, "plan", subtareas=subs,
+                   **({"descartados": descartados} if descartados else {}))
+    if descartados:
+        print(f"[plan] descarto {len(descartados)} paso(s) de solo leer/verificar "
+              "(cada agente ya lee lo que necesita; la verificacion es de los validadores)")
     return subs
+
+
+# Cada paso es una invocacion nueva del agente, que vuelve a cargar su contexto
+# (en uso real, ~90-225k tokens y ~$0.13 por paso con Claude): un paso que no
+# cambia nada es costo puro.
+PROMPT_PLAN = (
+    "Divide la tarea en el MENOR numero de pasos ordenados que la completan (de 1 a 5).\n"
+    "- Si es un solo cambio coherente, devuelve UN solo paso.\n"
+    "- Cada paso debe CAMBIAR algo (crear, editar, borrar archivos). No incluyas pasos de "
+    "solo leer, revisar, explorar o entender: el agente de cada paso ya lee lo que necesita.\n"
+    "- No incluyas pasos de ejecutar o verificar tests: soou corre los validadores al final.\n"
+    "Devuelve SOLO un array JSON de strings, sin texto extra.\n\nTarea: {tarea}")
+
+_SOLO_LEE = re.compile(
+    r"^\s*(\d+[.)]\s*)?(leer|lee|revisar|revisa|analizar|analiza|entender|entiende|explorar|"
+    r"explora|inspeccionar|inspecciona|investigar|investiga|verificar|verifica|validar|valida|"
+    r"comprobar|comprueba|confirmar|confirma|probar|prueba|ejecutar|ejecuta|correr|corre|"
+    r"read|review|inspect|explore|understand|verify|validate|check|run|test)\b", re.I)
+_CAMBIA = re.compile(
+    r"\b(agrega\w*|añad\w*|crea\w*|escrib\w*|edit\w*|modific\w*|implement\w*|actualiz\w*|"
+    r"corr[ei]g\w*|arregl\w*|elimin\w*|borr\w*|renombr\w*|mueve|mover|refactor\w*|reemplaz\w*|"
+    r"add|create|write|edit|modify|implement|update|fix|remove|delete|rename|replace)\b", re.I)
+
+
+def _solo_pasos_que_cambian(subs: list) -> list:
+    """Quita los pasos que solo leen o verifican, aunque el modelo los proponga.
+    Un paso que empieza con 'leer' pero tambien crea algo se conserva."""
+    return [s for s in subs if not (_SOLO_LEE.search(s) and not _CAMBIA.search(s))]
 
 
 def _git_root(path="."):
@@ -187,7 +222,12 @@ def _detectar_validadores(cwd) -> list:
                 out.append((f"npm {s}", [npm, "run", s, "--silent"], ""))
     tests_dir = next((d for d in ("tests", "test") if (p / d).is_dir()), None)
     py_tests = tests_dir and any((p / tests_dir).rglob("test_*.py"))
-    if py_tests or (p / "pytest.ini").exists():
+    # tests sueltos en la raiz (test_x.py / x_test.py): antes no se detectaban y
+    # un run con tests reales quedaba "sin verificacion funcional"
+    raiz_tests = not py_tests and (any(p.glob("test_*.py")) or any(p.glob("*_test.py")))
+    if raiz_tests:
+        tests_dir = "."
+    if py_tests or raiz_tests or (p / "pytest.ini").exists():
         try:
             import importlib.util as _ilu
             con_pytest = _ilu.find_spec("pytest") is not None
@@ -196,8 +236,9 @@ def _detectar_validadores(cwd) -> list:
         if con_pytest:
             out.append(("pytest", [sys.executable, "-m", "pytest", "-q", "-x"], ""))
         elif tests_dir:
+            patron = "*_test.py" if raiz_tests and not any(p.glob("test_*.py")) else "test_*.py"
             out.append(("unittest", [sys.executable, "-m", "unittest", "discover",
-                                     "-s", tests_dir, "-p", "test_*.py"], ""))
+                                     "-s", tests_dir, "-p", patron], ""))
     if (p / "Cargo.toml").exists():
         c = shutil.which("cargo")
         out.append(("cargo test", [c, "test", "--quiet"] if c else None, "cargo no esta en el PATH"))
