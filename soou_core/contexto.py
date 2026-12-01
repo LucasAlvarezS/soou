@@ -246,7 +246,7 @@ def como_prompt(paq: Paquete) -> str:
 
 def como_hook(paq: Paquete) -> list:
     """Lineas del hook UserPromptSubmit (fragmentos cortos, sin markdown)."""
-    lineas = [f"🧠 Del cerebro ({paq.modo} · {paq.backend}+bm25/rrf):"]
+    lineas = [f"soou · Del cerebro ({paq.modo} · {paq.backend}+bm25/rrf):"]
     for p in paq.piezas:
         frag = re.sub(r"\s+", " ", re.sub(r"[#>*`\[\]()-]", " ", p.texto)).strip()[:130]
         lineas.append(f"  · [[{p.nombre}]] — {frag}")

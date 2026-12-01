@@ -460,9 +460,9 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
     eventos.emitir(run_id, "validacion", veredicto=veredicto, texto=texto,
                    checks=[[n, ok, b[:200]] for n, ok, b in resultados])
     if veredicto == "fallo":
-        print("  ⚠️ la validacion FALLO: revisa la rama antes de aceptar el merge.")
+        print("  [!] la validacion FALLO: revisa la rama antes de aceptar el merge.")
     elif veredicto == "sin_verificacion_funcional":
-        print("  ⚠️ " + _AVISO_VEREDICTO[veredicto] + ".")
+        print("  [!] " + _AVISO_VEREDICTO[veredicto] + ".")
 
     rama = {"rama": branch, "wt": wt_path, "root": root}
     corto = eventos.corto(run_id)
@@ -560,7 +560,7 @@ def _cmd_run(args):
     pref = avail[0].name if avail else "NINGUNO"
     pref_model = config._model_for(pref, level) if avail else None
     pref_label = f" (modelo {pref_model})" if pref_model else ""
-    print(f"[run] routing (eje costo): preferido → {pref}{pref_label}  ·  fallback → {[a.name for a in avail[1:]] or '—'}")
+    print(f"[run] routing (eje costo): preferido -> {pref}{pref_label}  ·  fallback -> {[a.name for a in avail[1:]] or '—'}")
     run_id = getattr(args, "run_id", None) or ejecutor.nuevo_run_id()
     es_plan = getattr(args, "plan", False)
     if es_plan or not getattr(args, "dry", False):
@@ -595,7 +595,7 @@ def _cmd_run(args):
             print(f"[dry] DUAL-AGENT: {avail[0].name} + {avail[1].name} en paralelo + verificación cruzada")
         if allow_write:
             root = _git_root(".")
-            print(f"[dry] escritura en git worktree aparte (rama soou/run-*) de: {root or 'NO es repo git → se abortaría'}")
+            print(f"[dry] escritura en git worktree aparte (rama soou/run-*) de: {root or 'NO es repo git -> se abortaría'}")
         if use_brain:
             print("[dry] contexto:\n" + (_brain_context(prompt) or "  (sin coincidencias)"))
         return
@@ -616,11 +616,11 @@ def _cmd_run(args):
         print(f"[run] DUAL-AGENT ({avail[0].name} + {avail[1].name}) · verificación cruzada\n")
         pares = list(enumerate(avail[:2]))
         for _, ad in pares:
-            print(f"[run] → {ad.name}{_etiquetas(config._model_for(ad.name, level), config._reasoning_for(ad.name, level))}…")
+            print(f"[run] -> {ad.name}{_etiquetas(config._model_for(ad.name, level), config._reasoning_for(ad.name, level))}…")
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda p: ejecutor.intentar(p[1], req, intento=p[0]), pares))
         for r in results:
-            print(f"\n───── {r.agente} ({'ok' if r.cumple('minimo') else 'falló: ' + r.motivo}) ─────")
+            print(f"\n----- {r.agente} ({'ok' if r.cumple('minimo') else 'falló: ' + r.motivo}) -----")
             print(r.respuesta[:1800])
         oks = [r for r in results if r.cumple("minimo")]
         print("\n[verificación] " + (
@@ -646,7 +646,7 @@ def _cmd_run(args):
     if allow_write:
         root = _git_root(".")
         if not root:
-            print("[aviso] el cwd no es repo git; sin worktree aparte → aborto la escritura.")
+            print("[aviso] el cwd no es repo git; sin worktree aparte -> aborto la escritura.")
             eventos.emitir(run_id, "run_fin", estado="fallo", motivo="el cwd no es repo git")
             return
         wt_path, branch, err = _make_worktree(root)
@@ -659,7 +659,7 @@ def _cmd_run(args):
         print(f"[run] worktree aparte: rama {branch}")
 
     def empezar(ad, r):
-        print(f"[run] → {ad.name}{_etiquetas(config._model_for(ad.name, level), config._reasoning_for(ad.name, level))} (write={allow_write})…")
+        print(f"[run] -> {ad.name}{_etiquetas(config._model_for(ad.name, level), config._reasoning_for(ad.name, level))} (write={allow_write})…")
 
     def fallar(ad, r):
         if r.codigo_error == contrato.E_PRESUPUESTO:

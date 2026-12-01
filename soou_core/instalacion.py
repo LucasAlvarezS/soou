@@ -121,7 +121,7 @@ def _install_claude_hooks(force: bool = False) -> str:
     for ev, sub in events.items():
         h = {"type": "command", "command": f'"{py}" "{script}" {sub}'}
         if ev == "SessionStart":
-            h["statusMessage"] = "🧠 soou cargando el cerebro..."
+            h["statusMessage"] = "soou: cargando el cerebro..."
         entry = {"hooks": [h]}
         hooks.setdefault(ev, []).append(entry)
     settings.parent.mkdir(parents=True, exist_ok=True)
@@ -597,7 +597,7 @@ def cmd_init(args):
     print("== soou init ==")
     print("1) Workspace:")
     for x in _bootstrap_workspace():
-        print(f"   ✓ {x}")
+        print(f"   + {x}")
     print("2) Agentes:")
     inst = [ad.name for ad in registro.build_adapters() if ad.available()]
     print(f"   detectados: {', '.join(inst) or 'ninguno (instalá una IA agéntica)'}")

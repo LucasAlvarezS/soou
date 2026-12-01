@@ -49,7 +49,7 @@ def texto_uso(uso: dict) -> str:
     if "tokens_entrada" in uso or "tokens_salida" in uso:
         ent = uso.get("tokens_entrada", 0) + uso.get("tokens_cache_leidos", 0) \
             + uso.get("tokens_cache_creados", 0)
-        partes.append(f"{_k(ent)}→{_k(uso.get('tokens_salida', 0))} tokens")
+        partes.append(f"{_k(ent)} in / {_k(uso.get('tokens_salida', 0))} out tokens")
     if "costo_usd" in uso:
         partes.append(f"${uso['costo_usd']:.4f}")
     if "turnos" in uso:
@@ -96,33 +96,33 @@ class VistaEnVivo:
         t = e.get("tipo")
         rid = eventos.corto(e.get("run", ""))
         if t == "lanzado":
-            self._linea(f"soou ▸ run {rid} lanzado en segundo plano ({e.get('origen', '')})")
+            self._linea(f"soou > run {rid} lanzado en segundo plano ({e.get('origen', '')})")
         elif t == "run_inicio" and (self.mostrar_inicio or self.repetir):
             que = e.get("tarea", "")
-            self._linea(f"soou ▸ {e.get('tipo_run') or 'run'} «{' '.join(que.split())[:70]}» · "
+            self._linea(f"soou > {e.get('tipo_run') or 'run'} «{' '.join(que.split())[:70]}» · "
                         f"nivel {e.get('nivel', '')} · run {rid}"
                         + ("" if self.repetir else f" (soou watch {rid})"))
         elif t == "reanudado":
-            self._linea(f"soou ▸ run {rid} reanudado desde el paso {e.get('desde', '?')}")
+            self._linea(f"soou > run {rid} reanudado desde el paso {e.get('desde', '?')}")
         elif t == "contexto":
             paso = f" paso {e['paso']}" if e.get("paso") else ""
-            self._linea(f"soou ▸ contexto{paso}: {texto_contexto(e)}")
+            self._linea(f"soou > contexto{paso}: {texto_contexto(e)}")
         elif t == "plan" and self.repetir:
             for i, s in enumerate(e.get("subtareas") or [], 1):
                 self._linea(f"   {i}. {s}")
         elif t == "agente_inicio" and (self.repetir or self.mostrar_inicio):
-            self._linea(f"soou ▸ {e.get('paso') + ' · ' if e.get('paso') else ''}"
+            self._linea(f"soou > {e.get('paso') + ' · ' if e.get('paso') else ''}"
                         f"{e.get('agente')}" + (f"·{e['modelo']}" if e.get("modelo") else "")
                         + f" empieza (intento {e.get('intento', 0) + 1})")
         elif t == "salida":
             for l in e.get("lineas") or []:
                 if l and l != self._ult_salida:
-                    self._linea(f"   │ {l[:160]}")
+                    self._linea(f"   | {l[:160]}")
                     self._ult_salida = l
         elif t == "latido":
             if self.repetir:
                 return
-            texto = (f"   ⏳ {e.get('agente')} trabajando {eventos.dur(e.get('seg'))}"
+            texto = (f"   ... {e.get('agente')} trabajando {eventos.dur(e.get('seg'))}"
                      + (f" · {e['paso']}" if e.get("paso") else ""))
             if self.tty:
                 with _print_lock:
@@ -132,7 +132,7 @@ class VistaEnVivo:
                 self._ult_latido = time.time()
                 self._linea(texto)
         elif t == "agente_fin":
-            marca = "✓" if e.get("ok") else "✗"
+            marca = "[ok]" if e.get("ok") else "[x]"
             partes = [f"   {marca} {e.get('agente')}", eventos.dur((e.get("duracion_ms") or 0) / 1000)]
             u = texto_uso(e.get("uso") or {})
             if u:
@@ -144,20 +144,20 @@ class VistaEnVivo:
                 partes.append(e["motivo"][:120])
             self._linea(" · ".join(partes))
         elif t == "fallback" and self.repetir:
-            self._linea(f"   ↪ fallback {e.get('de')} → {e.get('a')}: {e.get('motivo', '')[:120]}")
+            self._linea(f"   -> fallback {e.get('de')} -> {e.get('a')}: {e.get('motivo', '')[:120]}")
         elif t == "validacion" and self.repetir:
-            self._linea(f"soou ▸ validación: {e.get('veredicto')} — {e.get('texto', '')[:160]}")
+            self._linea(f"soou > validación: {e.get('veredicto')} — {e.get('texto', '')[:160]}")
         elif t == "revision":
-            self._linea(f"soou ▸ revisión ({e.get('agente')}): {e.get('veredicto')}")
+            self._linea(f"soou > revisión ({e.get('agente')}): {e.get('veredicto')}")
         elif t == "run_fin":
             extra = ""
             if e.get("decision_pendiente"):
                 extra = f" · espera tu decisión: soou review {rid}"
-            self._linea(f"soou ▸ run {rid} terminado: {e.get('estado')}"
+            self._linea(f"soou > run {rid} terminado: {e.get('estado')}"
                         + (f" ({e['motivo']})" if e.get("motivo") else "")
                         + f"{extra} · recibo: soou receipt {rid}")
         elif t == "decision":
-            self._linea(f"soou ▸ decisión: {e.get('accion')}")
+            self._linea(f"soou > decisión: {e.get('accion')}")
 
 
 # --------------------------------------------------------------- watch
@@ -209,7 +209,7 @@ def cmd_watch(args):
             s = eventos.resumen(rid, filas)
             if s["estado"] not in ("corriendo", "lanzado"):
                 if s["estado"] == "interrumpido":
-                    _p(f"\nsoou ▸ {s['fase']}")
+                    _p(f"\nsoou > {s['fase']}")
                 break
     except KeyboardInterrupt:
         _p("\n(dejaste de mirar; el run sigue)")
@@ -266,7 +266,7 @@ def cmd_receipt(args):
         _p("   (ninguno)")
     for e in s["intentos"]:
         paso = f"{e['paso']} · " if e.get("paso") else ""
-        partes = [f"   {'✓' if e.get('ok') else '✗'} {paso}{e.get('agente')}"
+        partes = [f"   {'[ok]' if e.get('ok') else '[x]'} {paso}{e.get('agente')}"
                   + (f" ({e['modelo']})" if e.get("modelo") else ""),
                   e.get("estado", ""), eventos.dur((e.get("duracion_ms") or 0) / 1000)]
         u = texto_uso(e.get("uso") or {})
@@ -279,15 +279,15 @@ def cmd_receipt(args):
         if not e.get("ok") and e.get("motivo"):
             _p(f"       motivo: {e['motivo'][:200]}")
     for f in s["fallbacks"]:
-        _p(f"   ↪ fallback {f.get('de')} → {f.get('a')}: {f.get('motivo', '')[:150]}")
+        _p(f"   -> fallback {f.get('de')} -> {f.get('a')}: {f.get('motivo', '')[:150]}")
     if s["uso"]:
         _p(f"uso total  : {texto_uso(s['uso'])}  (solo lo que los agentes informan)")
     if s["validacion"]:
         _p(f"validación : {s['validacion'].get('veredicto')} — {s['validacion'].get('texto', '')[:200]}")
     if s.get("revision"):
-        _p(f"revisión   : {s['revision'].get('agente')} → {s['revision'].get('veredicto')}")
+        _p(f"revisión   : {s['revision'].get('agente')} -> {s['revision'].get('veredicto')}")
     if s["rama"]:
-        estado = (f"esperando tu decisión → soou review {eventos.corto(rid)}"
+        estado = (f"esperando tu decisión -> soou review {eventos.corto(rid)}"
                   if s["decision_pendiente"] else (s["decision"] or "—"))
         _p(f"rama       : {s['rama']} · {estado}")
 
@@ -385,7 +385,7 @@ def cmd_review(args):
         return
     if getattr(args, "accept", False) or getattr(args, "discard", False):
         ok, msg = aceptar(rid) if args.accept else descartar(rid)
-        _p(("✓ " if ok else "✗ ") + msg)
+        _p(("[ok] " if ok else "[x] ") + msg)
         return
     cmd_receipt(type("A", (), {"run_id": rid, "json": False})())
     s = eventos.resumen(rid)
@@ -435,14 +435,14 @@ def lineas_aviso() -> list:
     terminaron desde el ultimo aviso (cada uno se anuncia una sola vez)."""
     out = []
     for s in eventos.activos()[:3]:
-        out.append(f"⚙️ soou · {eventos.linea_estado(s)} (soou watch {eventos.corto(s['run'])})")
+        out.append(f"soou · {eventos.linea_estado(s)} (soou watch {eventos.corto(s['run'])})")
     for s in eventos.por_avisar()[:3]:
         c = eventos.corto(s["run"])
         if s["decision_pendiente"]:
-            out.append(f"✅ soou · run {c} listo: espera tu decisión → soou review {c}")
+            out.append(f"soou · [listo] run {c}: espera tu decisión -> soou review {c}")
         elif s["estado"] in ("ok",):
-            out.append(f"✅ soou · run {c} terminó ok → soou receipt {c}")
+            out.append(f"soou · [ok] run {c} terminó -> soou receipt {c}")
         else:
-            out.append(f"⚠️ soou · run {c} terminó: {s['estado']} → soou receipt {c}")
+            out.append(f"soou · [!] run {c} terminó: {s['estado']} -> soou receipt {c}")
         eventos.marcar_avisado(s["run"])
     return out

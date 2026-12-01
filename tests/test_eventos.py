@@ -168,7 +168,7 @@ class VivoTests(_Base):
     def test_resumir_stream_json_de_claude(self):
         tool = json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "Read", "input": {"file_path": "a/b.py"}}]}})
-        self.assertEqual(agentes.resumir_linea(tool), "🔧 Read a/b.py")
+        self.assertEqual(agentes.resumir_linea(tool), "[Read] a/b.py")
         self.assertEqual(agentes.resumir_linea('{"type": "result"}'), "")
         self.assertEqual(agentes.resumir_linea("texto plano"), "texto plano")
 

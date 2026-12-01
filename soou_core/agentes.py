@@ -238,7 +238,7 @@ def resumir_linea(linea: str) -> str:
                 ent = c.get("input") or {}
                 obj = (ent.get("file_path") or ent.get("path") or ent.get("pattern")
                        or ent.get("command") or ent.get("description") or "")
-                trozos.append(f"🔧 {c.get('name', '')} {str(obj)[:120]}".rstrip())
+                trozos.append(f"[{c.get('name', '')}] {str(obj)[:120]}".rstrip())
             elif c.get("type") == "text" and (c.get("text") or "").strip():
                 trozos.append(" ".join(c["text"].split())[:200])
         return " · ".join(trozos)

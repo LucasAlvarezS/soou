@@ -474,7 +474,7 @@ def cmd_stats(args):
     print(f"Docs destilados : {distilled_docs}  ·  sin destilar: {undistilled}")
     print(f"Cobertura sintesis: {cov:.0f}%  ({concepts} concept / {base} sin cubrir)")
     if stale:
-        print(f"⚠️ Obsoletas    : {stale}  (fuente cambio; corre 'lint')")
+        print(f"[!] Obsoletas    : {stale}  (fuente cambio; corre 'lint')")
     print(f"Retrieval       : BM25 + {indice.embed_backend() or 'tfidf'} (fusion RRF)")
 
 
@@ -500,13 +500,13 @@ def cmd_context(args):
     cwd = hook.get("cwd") or ""
     active = detect_project(cwd, notes)
 
-    lines = [f"🧠 Cerebro (LLM Wiki): {len(notes)} notas, {len(edges)} aristas. "
+    lines = [f"soou · Cerebro (LLM Wiki): {len(notes)} notas, {len(edges)} aristas. "
              f"CLI: soou (query·recall·sync·lint·eval)."]
 
     if active:
         # Foco: el proyecto donde estas + los conceptos de su vertical
         vert = next((l[5:] for l in indice.note_links(active) if l.startswith("vert-")), None)
-        lines.append(f"\n▶ Proyecto activo: {active['name'].replace('proj-','')}"
+        lines.append(f"\n> Proyecto activo: {active['name'].replace('proj-','')}"
                      + (f"  ·  vertical: {vert}" if vert else ""))
         by_name = {n["name"]: n for n in notes}
         related = []
@@ -530,7 +530,7 @@ def cmd_context(args):
 
     stale = sum(1 for n in notes if indice.is_stale(n))
     if stale:
-        lines.append(f"\n⚠️ {stale} nota(s) con fuente cambiada — corre 'python soou.py lint'.")
+        lines.append(f"\n[!] {stale} nota(s) con fuente cambiada: corre 'python soou.py lint'.")
 
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
                                   "additionalContext": "\n".join(lines)}}
@@ -691,7 +691,7 @@ def cmd_recall(args):
         tier, reason, strat = router.classify_task(prompt, notes, paq.ranking)
         router.log_classification(prompt, tier, reason)
         if tier in ("T2", "T3") or "RIESGO" in strat:
-            lines.append(f"⚙️ Orquestación sugerida [{tier}]: {strat} ({reason})")
+            lines.append(f"[orquestación sugerida {tier}]: {strat} ({reason})")
     if runs_:
         lines.append("Runs de soou (el usuario ya los ve; menciónalos solo si vienen al caso):")
         lines.extend("  " + r for r in runs_)
@@ -702,7 +702,7 @@ def cmd_recall(args):
     if aviso_on:
         visibles = []
         if nombres:
-            visibles.append(f"🧠 soou · {len(nombres)} nota(s): " + ", ".join(nombres[:4])
+            visibles.append(f"soou · {len(nombres)} nota(s): " + ", ".join(nombres[:4])
                             + (" …" if len(nombres) > 4 else ""))
         visibles.extend(runs_)
         out["systemMessage"] = "\n".join(visibles)
@@ -1037,7 +1037,7 @@ def cmd_profile(args):
             return
         data["profile"] = args.set
         rutas.CONFIG_PATH.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        print(f"[ok] perfil activo → {args.set}")
+        print(f"[ok] perfil activo -> {args.set}")
     cfg = config.load_config()
     print(f"perfil activo : {cfg['profile']}   (disponibles: {', '.join(cfg['profiles'])})")
     print("capacidades   :")
