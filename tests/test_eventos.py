@@ -138,8 +138,8 @@ class AvisoTests(_Base):
         barra = visor.linea_barra()
         self.assertTrue(barra.startswith("soou · orquestando run 3434"), barra)
         self.assertIn("codex", barra)
-        # sin contador: Claude Code no refresca la barra sola y "37s" quedaba congelado
-        self.assertRegex(barra, r"desde \d\d:\d\d \(visto \d\d:\d\d\)$")
+        # con la hora de inicio: si la barra deja de refrescarse, sigue siendo cierta
+        self.assertRegex(barra, r"\d+s · desde \d\d:\d\d$")
         crudo = io.BytesIO()
         salida = io.TextIOWrapper(crudo, encoding="cp1252")
         with patch.object(sys, "stdout", salida):

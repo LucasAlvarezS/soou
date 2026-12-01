@@ -516,7 +516,7 @@ class HooksTests(unittest.TestCase):
         shutil.rmtree(home, ignore_errors=True)
 
     def test_agrega_la_barra_de_estado_sin_pisar_una_propia(self):
-        for previa, esperada in ((None, " statusline"), ({"type": "command", "command": "mia"}, "mia")):
+        for previa, esperada in ((None, "barra.py"), ({"type": "command", "command": "mia"}, "mia")):
             home = Path(tempfile.mkdtemp())
             (home / ".claude").mkdir()
             if previa:

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import time
-from soou_core import contrato, ejecutor, eventos
+from soou_core import barra, contrato, ejecutor, eventos
 
 _print_lock = threading.Lock()
 
@@ -543,41 +543,14 @@ def cmd_consultas(args):
 # --------------------------------------------------------------- barra de estado
 
 def linea_barra() -> str:
-    """Una linea para la statusLine de Claude Code: lo que soou hace AHORA.
-    Corriendo > esperando tu decision > nada."""
-    activos = eventos.activos(15)
-    if activos:
-        s = activos[0]
-        verbo = "destilando" if s["tipo"] == "destilado" else "orquestando"
-        # Claude Code solo vuelve a pedir la barra cuando cambia la conversacion: un
-        # contador ("37s") quedaba congelado y parecia trabado. La hora de inicio y
-        # la de esta lectura siguen siendo ciertas aunque la linea quede vieja.
-        estado = eventos.linea_estado(s).rsplit(" · ", 1)[0]
-        texto = (f"soou · {verbo} {estado} · desde {s['inicio'][11:16]}"
-                 f" (visto {time.strftime('%H:%M')})")
-        if len(activos) > 1:
-            texto += f" · +{len(activos) - 1} más"
-        return texto
-    for rid in eventos.runs(15):
-        s = eventos.resumen(rid)
-        if s["decision_pendiente"]:
-            c = eventos.corto(rid)
-            return f"soou · run {c} espera tu decisión -> soou review {c}"
-    return "soou · sin runs en curso"
+    """La linea de la barra de estado (vive en soou_core/barra.py, liviano)."""
+    return barra.linea()
 
 
 def cmd_statusline(args):
-    """statusLine de Claude Code. Nunca falla: una barra rota molesta mas que
-    una vacia."""
-    try:
-        texto = linea_barra()
-    except Exception:
-        texto = "soou"
-    try:                       # Claude Code lee UTF-8; la consola de Windows seria cp1252
-        sys.stdout.buffer.write((texto + "\n").encode("utf-8"))
-        sys.stdout.flush()
-    except Exception:
-        _p(texto)
+    """statusLine de Claude Code: `soou statusline`. La config instalada llama a
+    soou_core/barra.py directo, que no carga soou entero."""
+    barra.imprimir()
 
 
 # --------------------------------------------------------------- aviso en el CLI del agente

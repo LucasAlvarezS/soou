@@ -93,6 +93,9 @@ def _purgar_hooks_soou(hooks: dict) -> int:
     return quitadas
 
 
+REFRESCO_BARRA_S = 1    # statusLine.refreshInterval: segundos (minimo de Claude Code: 1)
+
+
 def _install_claude_hooks(force: bool = False) -> str:
     if not shutil.which("claude"):
         return "claude no está instalado; se omiten los hooks (el trigger de sync ya cubre la captura)."
@@ -109,7 +112,10 @@ def _install_claude_hooks(force: bool = False) -> str:
     # run. Solo si el usuario no tiene una propia: nunca se pisa.
     barra = "statusLine" not in data
     if barra:
-        data["statusLine"] = {"type": "command", "command": f'"{py}" "{script}" statusline'}
+        # barra.py importa solo el bus de eventos (~0.05 s): se puede refrescar
+        # cada segundo sin cargar soou entero; no llama a ningun modelo
+        data["statusLine"] = {"type": "command", "refreshInterval": REFRESCO_BARRA_S,
+                              "command": f'"{py}" "{Path(script).parent / "soou_core" / "barra.py"}"'}
     if ya and not force:
         if barra:
             settings.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
