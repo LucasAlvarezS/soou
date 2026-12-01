@@ -196,6 +196,13 @@ class DestiladoTests(_Datos):
                       "superseded_by", "NUNCA escribas `tests_passed`"):
             self.assertIn(clave, " ".join(p.split()))
 
+    def test_el_prompt_del_nivel_b_cierra_tambien_las_marcadas_lite(self):
+        # el Nivel A deja 'lite'; si el prompt solo pide cambiar 'no', el agente
+        # no las marca y vuelven a la cola (y se pagan) en cada distill
+        p = destilado.build_distill_prompt([self._sesion("abc")], [])
+        self.assertIn("<!-- distilled: lite -->", p)
+        self.assertIn("<!-- distilled: yes -->", p)
+
 
 class MigracionTests(_Datos):
     def _generada(self, nombre, pinned="false", extra=""):

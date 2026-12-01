@@ -50,8 +50,10 @@ SESIONES PENDIENTES DE DESTILAR (leelas con Read, estan bajo {rutas.SESSIONS.rel
 PASOS:
 1. Lee schema.yaml y cada sesion pendiente.
 2. Crea/actualiza las notas-concepto que correspondan (Write/Edit).
-3. Al terminar cada sesion, marca su archivo cambiando `<!-- distilled: no -->`
-   por `<!-- distilled: yes -->`.
+3. Al terminar cada sesion, marca su archivo cambiando la marca de cabecera
+   `<!-- distilled: no -->` o `<!-- distilled: lite -->` por `<!-- distilled: yes -->`.
+   Marcala tambien si no dejo conocimiento nuevo (ya cubierto o sin valor
+   reutilizable): revisada cuenta como cerrada; si no, vuelve a la cola.
 4. Termina con un resumen: que notas creaste/actualizaste y que sesiones cerraste.
 """
 
@@ -403,6 +405,9 @@ def _distill_run(args):
 
     done = len(sesiones.pending_sessions(source))
     print(f"[distill] sesiones pendientes ahora: {done} (antes {len(pend)}).")
+    if pend and done >= len(pend):
+        print("[aviso] el agente no cerro ninguna sesion: volveran a la cola (y a "
+              "costar) en el proximo distill. Revisa el log de arriba.")
     # reindexar SIEMPRE: el trabajo es aditivo (nuevas notas), hay que dejar
     # soou.db al día aunque la corrida terminara en error (corte por cuota).
     print("[distill] reindexando (soou.db)...")
