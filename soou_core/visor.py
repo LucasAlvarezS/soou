@@ -549,7 +549,12 @@ def linea_barra() -> str:
     if activos:
         s = activos[0]
         verbo = "destilando" if s["tipo"] == "destilado" else "orquestando"
-        texto = f"soou · {verbo} {eventos.linea_estado(s)}"
+        # Claude Code solo vuelve a pedir la barra cuando cambia la conversacion: un
+        # contador ("37s") quedaba congelado y parecia trabado. La hora de inicio y
+        # la de esta lectura siguen siendo ciertas aunque la linea quede vieja.
+        estado = eventos.linea_estado(s).rsplit(" · ", 1)[0]
+        texto = (f"soou · {verbo} {estado} · desde {s['inicio'][11:16]}"
+                 f" (visto {time.strftime('%H:%M')})")
         if len(activos) > 1:
             texto += f" · +{len(activos) - 1} más"
         return texto
