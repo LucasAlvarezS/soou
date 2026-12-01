@@ -354,6 +354,12 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .run-status.complete{background:var(--pg-bg);color:var(--pg-tx)}
 .run-status.running{background:var(--py-bg);color:var(--py-tx);animation:pulse 2.4s ease-out infinite}
 .run-live{color:var(--text-faint);font-size:12px;margin-left:var(--s2)}
+.run-live-block{display:flex;flex-direction:column;gap:4px;margin:var(--s3) 0 var(--s2);max-width:72ch}
+.run-fase{font-size:13.5px;color:var(--text-dim)}
+.run-meta{font-family:var(--mono);font-size:10.5px;color:var(--text-faint);overflow-wrap:anywhere}
+.run-out{font-family:var(--mono);font-size:11px;line-height:1.5;color:var(--text-dim);background:var(--bg-sink);
+  box-shadow:var(--nm-press);border-radius:8px;padding:var(--s2) var(--s3);margin-top:var(--s2);
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:9em;overflow:auto}
 .toast{position:fixed;right:24px;bottom:24px;z-index:20;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);box-shadow:var(--nm-lift);font-size:13px;animation:toast-in .2s ease-out,toast-out .3s ease-in 2.2s forwards}
 @keyframes toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @keyframes toast-out{to{opacity:0;transform:translateY(8px)}}
@@ -972,21 +978,33 @@ async function renderRuns(){
   $("runs").innerHTML = currentRuns.map((o,runIndex) => {
     const total = Math.max(0, Number(o.total)||0), done = Math.max(0, Math.min(Number(o.done)||0,total));
     const pct = total ? Math.round(done/total*100) : 0;
-    const statusClass = o.status === "en curso" ? "running" : o.status === "cortado" ? "cut" : o.status === "completo" ? "complete" : "active";
+    const statusClass = o.status === "en curso" ? "running" : o.status === "cortado" ? "cut" : (o.status === "completo" || o.status === "aceptado") ? "complete" : "active";
+    const meta = [o.corto ? `run ${o.corto}` : "", o.origen, o.transcurrido, o.uso].filter(Boolean);
+    const live = (o.fase || (o.contexto && o.contexto.length) || (o.salida && o.salida.length))
+      ? `<div class="run-live-block">`
+        + (o.fase ? `<div class="run-fase">${esc(o.fase)}${o.agente && o.status==='en curso' ? ` · ${esc(o.agente)}${o.modelo?'·'+esc(o.modelo):''}` : ''}</div>` : "")
+        + (meta.length ? `<div class="run-meta">${meta.map(esc).join(" · ")}</div>` : "")
+        + ((o.contexto||[]).map(c => `<div class="run-meta">contexto: ${esc(c)}</div>`).join(""))
+        + (o.validacion ? `<div class="run-meta">validación: ${esc(o.validacion)}</div>` : "")
+        + ((o.salida && o.salida.length) ? `<pre class="run-out">${o.salida.map(esc).join("\n")}</pre>` : "")
+        + `</div>` : "";
+    const decide = o.run_id ? o.decision_pendiente : o.status === 'completo';
+    const canDiscard = o.run_id ? (o.decision_pendiente || o.status === 'cortado') : true;
     const subs = Array.isArray(o.subs) ? o.subs : [];
     const steps = Array.isArray(o.steps) ? o.steps : [];
     const flow = steps.length ? `<div class="runflow"><div class="flow-task"><h2 class="run-title">${esc(o.prompt)}</h2></div><div class="flow-steps"><span class="flow-line" aria-hidden="true"></span>${steps.map((step,i)=>{ const status=['pending','running','done','failed'].includes(step&&step.status)?step.status:'pending'; const agent=step&&step.agent!=null?`<span class="agent">${esc(step.agent)}</span>`:''; const model=step&&step.model!=null?`<span class="tag-badge">${esc(step.model)}</span>`:''; return `<div class="flow-step"><span class="step-dot ${status}" aria-label="${status}"></span><span class="num">${String(i+1).padStart(2,"0")}</span><span class="sub">${esc(step&&step.sub)}</span><span>${agent}${model}</span></div>`; }).join("")}</div></div>` : "";
     return `<article class="run"><div class="run-head"><div><h2 class="run-title">${esc(o.prompt)}</h2>`
       + `<div class="run-branch">${esc(o.branch)}</div></div>`
       + `<span class="tag-badge run-status ${statusClass}">${esc(o.status||"activo")}</span>${o.status==='en curso'?'<span class="run-live">en curso…</span>':''}</div>`
-      + `<div class="run-progress"><span>${done}/${total} subtareas</span>`
-      + `<span class="run-track" aria-hidden="true"><i style="width:${pct}%"></i></span></div>`
+      + live
+      + (total ? `<div class="run-progress"><span>${done}/${total} subtareas</span>`
+      + `<span class="run-track" aria-hidden="true"><i style="width:${pct}%"></i></span></div>` : "")
       + (steps.length ? flow : `<ol class="run-subs">${subs.map((sub,i)=>`<li class="run-sub ${i<done?'done':''}">`
         + `<span class="num">${String(i+1).padStart(2,"0")}</span><span class="check">${i<done?'✓':''}</span>`
         + `<span class="label">${esc(sub)}</span></li>`).join("")}</ol>`)
-      + `<div class="run-actions">${o.status==='completo'?`<button class="btn btn-primary" data-run-action="merge" data-run-index="${runIndex}">Aceptar cambios</button>`:""}`
-      + `${o.status==='cortado'?`<button class="btn btn-ghost" data-run-action="resume" data-run-index="${runIndex}">Reanudar</button>`:""}`
-      + `<button class="btn btn-danger" data-run-action="discard" data-run-index="${runIndex}">Descartar</button></div></article>`;
+      + `<div class="run-actions">${decide?`<button class="btn btn-primary" data-run-action="merge" data-run-index="${runIndex}">Aceptar cambios</button>`:""}`
+      + `${o.status==='cortado' && o.wt_path?`<button class="btn btn-ghost" data-run-action="resume" data-run-index="${runIndex}">Reanudar</button>`:""}`
+      + `${canDiscard && o.branch?`<button class="btn btn-danger" data-run-action="discard" data-run-index="${runIndex}">Descartar</button>`:""}</div></article>`;
   }).join("");
   syncRunsTimer();
 }
@@ -1309,12 +1327,15 @@ function boot(){
     const b = e.target.closest("[data-run-action]"); if(!b) return;
     const run = currentRuns[Number(b.dataset.runIndex)]; if(!run) return;
     const action = b.dataset.runAction;
-    const method = action === "resume" ? "plan_resume" : action === "merge" ? "plan_merge" : "plan_discard";
-    const args = action === "resume" ? [run.wt_path] : [run.branch, run.wt_path];
+    let method, args;
+    if(action === "resume"){ method = "plan_resume"; args = [run.wt_path]; }
+    else if(run.run_id){ method = action === "merge" ? "run_accept" : "run_discard"; args = [run.run_id]; }
+    else { method = action === "merge" ? "plan_merge" : "plan_discard"; args = [run.branch, run.wt_path]; }
     b.classList.add("busy");
     try{
-      await api(method, ...args);
-      toast(action === "merge" ? "Cambios aceptados y aplicados" : action === "resume" ? "Reanudando…" : "Run descartado");
+      const r = await api(method, ...args);
+      if(r && r.ok === false) toast(r.msg || "No se pudo completar");
+      else toast(action === "merge" ? "Cambios aceptados y aplicados" : action === "resume" ? "Reanudando…" : "Run descartado");
     } finally { await renderRuns(); }
   });
   $("distill").addEventListener("click", async (e) => {

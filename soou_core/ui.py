@@ -9,7 +9,11 @@ import os
 import subprocess
 import sys
 import webbrowser
-from soou_core import config, consola, ejecutor, indice, registro, router, rutas, sesiones
+from soou_core import (config, consola, ejecutor, eventos, indice, registro, router, rutas,
+                       sesiones, visor)
+
+# estado de un paso en el bus -> clase del punto en la UI
+_PASO_UI = {"pendiente": "pending", "corriendo": "running", "ok": "done", "fallo": "failed"}
 
 
 def _note_badge(n: dict):
@@ -370,7 +374,65 @@ class BrainUIApi:
 
     # --- Runs / Plan activo -------------------------------------------------
     def runs(self):
-        """Lista los worktrees de runs activos (rama soou/run-*), leyendo su
+        """Runs del bus de eventos (de CUALQUIER repo, tambien los de segundo
+        plano) con su fase en vivo, contexto, uso y ultimas lineas; luego los
+        worktrees viejos sin eventos. Los ya decididos salen a las 24 h."""
+        out, ramas = [], set()
+        limite = dt.datetime.now() - dt.timedelta(hours=24)
+        for rid in eventos.runs(40):
+            s = eventos.resumen(rid)
+            if s["tipo"] != "run":
+                continue
+            if s["decision"] and s["fin"] and dt.datetime.fromisoformat(s["fin"]) < limite:
+                continue
+            if s["estado"] in ("fallo", "sin_cambios", "ok") and not s["decision_pendiente"] \
+                    and s["fin"] and dt.datetime.fromisoformat(s["fin"]) < limite:
+                continue
+            pasos = s["pasos"] or []
+            done = sum(1 for p in pasos if p["estado"] == "ok")
+            if s["estado"] in ("corriendo", "lanzado"):
+                status = "en curso"
+            elif s["estado"] == "cortado":
+                status = "cortado"
+            elif s["decision"]:
+                status = s["decision"]
+            elif s["decision_pendiente"]:
+                status = "completo"
+            else:
+                status = s["estado"]
+            salida = [l for e in eventos.leer(rid)[-40:] if e.get("tipo") == "salida"
+                      for l in e.get("lineas") or []][-4:]
+            out.append({
+                "run_id": rid, "corto": eventos.corto(rid), "branch": s["rama"],
+                "wt_path": s["wt"], "root": s["root"], "prompt": s["tarea"],
+                "done": done, "total": len(pasos), "subs": [p["sub"] for p in pasos],
+                "steps": [{"sub": p["sub"], "agent": p["agente"] or None, "model": None,
+                           "status": _PASO_UI.get(p["estado"], "pending")} for p in pasos],
+                "status": status, "fase": s["fase"], "linea": eventos.linea_estado(s),
+                "agente": s["agente"], "modelo": s["modelo"], "origen": s["origen"],
+                "transcurrido": eventos.dur(s["transcurrido_s"]),
+                "uso": visor.texto_uso(s["uso"]),
+                "contexto": [visor.texto_contexto(c) for c in s["contextos"]][-1:],
+                "validacion": (s["validacion"] or {}).get("veredicto"),
+                "decision_pendiente": s["decision_pendiente"], "salida": salida})
+            if s["rama"]:
+                ramas.add(s["rama"])
+        out.extend(r for r in self._runs_worktree() if r["branch"] not in ramas)
+        return out
+
+    def run_accept(self, run_id):
+        ok, msg = visor.aceptar(run_id)
+        return {"ok": ok, "msg": msg}
+
+    def run_discard(self, run_id):
+        ok, msg = visor.descartar(run_id)
+        return {"ok": ok, "msg": msg}
+
+    def run_receipt(self, run_id):
+        return visor.recibo(run_id)
+
+    def _runs_worktree(self):
+        """Worktrees de runs viejos (rama soou/run-*) sin eventos, leyendo su
         .soou-plan.json si existe. Tolerante a errores: si git falla, devuelve []."""
         try:
             r = subprocess.run(["git", "worktree", "list", "--porcelain"],
@@ -429,14 +491,29 @@ class BrainUIApi:
             return {"ok": True, "msg": "reanudacion disparada en segundo plano"}
         return {"ok": False, "msg": "no se pudo lanzar la reanudacion"}
 
-    def plan_merge(self, branch, wt_path):
-        """Acepta el trabajo: mergea la rama del run y quita su worktree."""
+    @staticmethod
+    def _repo_de(wt_path) -> str:
+        """Repo dueño de un worktree: antes se mergeaba SIEMPRE en el repo de soou,
+        aunque el run fuera de otro proyecto."""
         try:
-            m = subprocess.run(["git", "-C", str(rutas.ROOT), "merge", branch],
+            r = subprocess.run(["git", "-C", str(wt_path), "rev-parse", "--path-format=absolute",
+                                "--git-common-dir"], capture_output=True, text=True)
+            if r.returncode == 0 and r.stdout.strip():
+                return str(Path(r.stdout.strip()).parent)
+        except Exception:
+            pass
+        return str(rutas.ROOT)
+
+    def plan_merge(self, branch, wt_path):
+        """Acepta el trabajo: mergea la rama del run en SU repo y quita su worktree."""
+        try:
+            repo = self._repo_de(wt_path)
+            m = subprocess.run(["git", "-C", repo, "merge", "--no-edit", branch],
                                capture_output=True, text=True)
             if m.returncode != 0:
+                subprocess.run(["git", "-C", repo, "merge", "--abort"], capture_output=True)
                 return {"ok": False, "msg": ((m.stderr or m.stdout or "").strip())[:500]}
-            rm = subprocess.run(["git", "-C", str(rutas.ROOT), "worktree", "remove", wt_path],
+            rm = subprocess.run(["git", "-C", repo, "worktree", "remove", wt_path],
                                capture_output=True, text=True)
             if rm.returncode != 0:
                 return {"ok": False, "msg": ((rm.stderr or rm.stdout or "").strip())[:500]}
@@ -447,9 +524,10 @@ class BrainUIApi:
     def plan_discard(self, branch, wt_path):
         """Descarta el run: fuerza la remocion del worktree y borra la rama."""
         try:
-            subprocess.run(["git", "-C", str(rutas.ROOT), "worktree", "remove", "--force", wt_path],
+            repo = self._repo_de(wt_path)
+            subprocess.run(["git", "-C", repo, "worktree", "remove", "--force", wt_path],
                           capture_output=True, text=True)
-            subprocess.run(["git", "-C", str(rutas.ROOT), "branch", "-D", branch],
+            subprocess.run(["git", "-C", repo, "branch", "-D", branch],
                           capture_output=True, text=True)
         except Exception:
             pass
