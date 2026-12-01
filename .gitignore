@@ -17,6 +17,8 @@
 
 # Material retirado por compact (recuperable, no va al repo)
 /archivo/
+# Bitacora cronologica (runs, decisiones, destilado): datos personales
+/log.md
 # Worktrees y trazas del harness (carpeta unica de runs)
 /runs/
 # Consultas de evaluacion del retrieval sobre TU cerebro (datos personales)

@@ -202,6 +202,7 @@ LOG_MAX_LINEAS = 3000           # router-log y trazas: se conserva lo reciente
 
 
 DISTILL_LOG_DIAS = 30           # logs de destilacion mas viejos -> comprimidos
+EVENTOS_DIAS = 30               # eventos de runs (watch/receipt) mas viejos -> archivo
 
 
 def _rotar_logs(aplicar: bool) -> list:
@@ -209,7 +210,8 @@ def _rotar_logs(aplicar: bool) -> list:
     a archivo/logs/. Devuelve descripciones de lo que se hizo (o haria)."""
     import gzip
     hechos = []
-    for log in (rutas.ROOT / "router-log.jsonl", sesiones._runs_dir() / "trazas.jsonl"):
+    for log in (rutas.ROOT / "router-log.jsonl", sesiones._runs_dir() / "trazas.jsonl",
+                sesiones._runs_dir() / "consultas.jsonl"):
         try:
             lineas = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         except OSError:
@@ -233,6 +235,15 @@ def _rotar_logs(aplicar: bool) -> list:
         if viejos:
             hechos.append(f"distill-log: {len(viejos)} log(s) de mas de "
                           f"{DISTILL_LOG_DIAS} dias -> comprimidos en archivo/")
+            for f in viejos if aplicar else []:
+                _mover_al_archivo(f, True)
+    ev = sesiones._runs_dir() / "eventos"
+    if ev.exists():
+        limite = time.time() - EVENTOS_DIAS * 86400
+        viejos = [f for f in ev.iterdir() if f.is_file() and f.stat().st_mtime < limite]
+        if viejos:
+            hechos.append(f"eventos de runs: {len(viejos)} archivo(s) de mas de "
+                          f"{EVENTOS_DIAS} dias -> comprimidos en archivo/")
             for f in viejos if aplicar else []:
                 _mover_al_archivo(f, True)
     return hechos

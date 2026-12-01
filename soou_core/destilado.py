@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 import time
-from soou_core import agentes, indice, rutas, sesiones, texto, vigencia
+from soou_core import agentes, eventos, indice, rutas, sesiones, texto, vigencia
 
 
 def build_distill_prompt(pend: list[Path], notes: list) -> str:
@@ -405,6 +405,8 @@ def _distill_run(args):
 
     done = len(sesiones.pending_sessions(source))
     print(f"[distill] sesiones pendientes ahora: {done} (antes {len(pend)}).")
+    eventos.anotar("distill", f"{len(pend) - done} de {len(pend)} sesiones cerradas"
+                   + (f" · quedan {done}" if done else ""))
     if pend and done >= len(pend):
         print("[aviso] el agente no cerro ninguna sesion: volveran a la cola (y a "
               "costar) en el proximo distill. Revisa el log de arriba.")

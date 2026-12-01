@@ -51,6 +51,7 @@ class TaskRequest:
     nivel: str = ""
     operacion: str = ""                  # etiqueta de la traza (p.ej. "distill")
     conservar_parcial: bool = False      # trabajo aditivo: sin checkpoint ni vuelta atras
+    indice: int | None = None            # posicion de la subtarea en el plan (eventos)
 
     @property
     def escritura(self) -> bool:

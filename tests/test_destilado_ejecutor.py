@@ -234,8 +234,8 @@ class CapasTests(unittest.TestCase):
     """La capa de memoria no importa la capa superior: recibe al ejecutor."""
 
     def test_memoria_no_importa_la_capa_superior(self):
-        superior = {"ejecutor", "harness", "instalacion", "ui"}
-        for mod in ("sesiones", "destilado", "compactar"):
+        superior = {"ejecutor", "harness", "instalacion", "ui", "visor"}
+        for mod in ("sesiones", "destilado", "compactar", "eventos"):
             arbol = ast.parse((RAIZ / "soou_core" / f"{mod}.py").read_text(encoding="utf-8"))
             nombres = set()
             for nodo in ast.walk(arbol):

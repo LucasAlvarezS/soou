@@ -19,10 +19,11 @@ import re
 import secrets
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
-from soou_core import (agentes, compactar, config, contrato, destilado, registro, rutas,
-                       sesiones)
+from soou_core import (agentes, compactar, config, contrato, destilado, eventos, registro,
+                       rutas, sesiones)
 
 
 # --------------------------------------------------------------- trazas e historial
@@ -264,6 +265,78 @@ def _sin_presupuesto(ad, intento):
     return res
 
 
+LATIDO_S = 10                  # cada cuanto avisa un agente que sigue trabajando
+SALIDA_CADA_S = 1.5            # agrupa la salida en vivo: un evento cada 1.5 s como mucho
+
+
+class _EnVivo:
+    """Latido y salida en vivo de UN intento, hacia el bus de eventos. Sin run_id
+    no emite nada (llamadas sueltas, tests)."""
+
+    def __init__(self, req, ad, intento):
+        self.req, self.ad, self.intento = req, ad, intento
+        self.base = {"agente": ad.name, "intento": intento, "paso": req.paso}
+        if getattr(req, "indice", None) is not None:
+            self.base["indice"] = req.indice
+        self._fin = threading.Event()
+        self._pend, self._ultimo, self._n = [], 0.0, 0
+        self._lock = threading.Lock()
+        self.t0 = time.time()
+
+    def latir(self):
+        while not self._fin.wait(LATIDO_S):
+            self._vaciar(forzar=True)
+            eventos.emitir(self.req.run_id, "latido",
+                           seg=int(time.time() - self.t0), **self.base)
+
+    def linea(self, texto, canal):
+        texto = agentes.resumir_linea(texto)
+        if not texto:
+            return
+        with self._lock:
+            self._pend.append(texto)
+        self._vaciar()
+
+    def _vaciar(self, forzar=False):
+        with self._lock:
+            if not self._pend or (not forzar and time.time() - self._ultimo < SALIDA_CADA_S):
+                return
+            if self._n >= eventos.MAX_EVENTOS_SALIDA:
+                self._pend = []
+                return
+            lineas, self._pend = self._pend[-5:], []
+            self._ultimo = time.time()
+            self._n += len(lineas)
+        eventos.emitir(self.req.run_id, "salida", lineas=lineas, **self.base)
+
+    def __enter__(self):
+        if not self.req.run_id:
+            return self
+        self._token = agentes.SALIDA_VIVA.set(self.linea)
+        threading.Thread(target=self.latir, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        if self.req.run_id:
+            self._fin.set()
+            self._vaciar(forzar=True)
+            agentes.SALIDA_VIVA.reset(self._token)
+        return False
+
+
+def notas_mencionadas(contexto: str, respuesta: str) -> tuple:
+    """(entregadas, mencionadas): las notas [[x]] del contexto y cuales aparecen
+    en la respuesta (por nombre o por nombre con espacios). Mencionar no prueba
+    que la uso, y no mencionar no prueba que la ignoro: es una señal."""
+    # solo las notas del paquete ("- [[x]] — ..." al inicio de linea), no los
+    # enlaces que cada nota trae dentro de su texto
+    entregadas = list(dict.fromkeys(re.findall(r"^- \[\[([^\]|]+)\]\]", contexto or "", re.M)))
+    low = (respuesta or "").lower()
+    mencionadas = [n for n in entregadas
+                   if n.lower() in low or n.replace("-", " ").lower() in low]
+    return entregadas, mencionadas
+
+
 def intentar(ad, req, intento: int = 0, reservado: bool = False):
     """Un intento completo con un agente. Devuelve un TaskResult verificado.
     Reserva el presupuesto ANTES de lanzar (salvo que el llamador ya lo hizo)."""
@@ -274,12 +347,18 @@ def intentar(ad, req, intento: int = 0, reservado: bool = False):
     ws = req.workspace
     punto = punto_de_control(ws) if ws and not req.conservar_parcial else None
     antes = _estado_git(ws)
+    base = {"agente": ad.name, "intento": intento, "paso": req.paso}
+    if getattr(req, "indice", None) is not None:
+        base["indice"] = req.indice
+    eventos.emitir(req.run_id, "agente_inicio", modelo=modelo, reasoning=reasoning,
+                   nivel=req.nivel, modo=req.modo, **base)
     t0 = time.time()
-    try:
-        salida = ad.run(req.prompt(), allow_write=req.escritura, timeout=req.timeout,
-                        cwd=ws, model=modelo, reasoning=reasoning)
-    except Exception as e:                 # un adaptador nunca debe tumbar el run
-        salida = agentes.fallo_lanzamiento(ad.name, e)
+    with _EnVivo(req, ad, intento):
+        try:
+            salida = ad.run(req.prompt(), allow_write=req.escritura, timeout=req.timeout,
+                            cwd=ws, model=modelo, reasoning=reasoning)
+        except Exception as e:             # un adaptador nunca debe tumbar el run
+            salida = agentes.fallo_lanzamiento(ad.name, e)
     res = contrato.desde_legado(salida, agente=ad.name,
                                 duracion_ms=int((time.time() - t0) * 1000))
     res.intento = intento
@@ -288,6 +367,7 @@ def intentar(ad, req, intento: int = 0, reservado: bool = False):
     restaurado = None
     if not util and ws and punto:
         restaurado = volver_a(ws, punto)
+    uso = res.uso_reportado or {}
     _traza({"gen_ai.operation.name": "execute_step", "gen_ai.agent.name": ad.name,
             "gen_ai.request.model": modelo, "soou.level": req.nivel,
             "soou.run_id": req.run_id, "soou.step": req.paso, "soou.attempt": intento,
@@ -295,7 +375,18 @@ def intentar(ad, req, intento: int = 0, reservado: bool = False):
             "soou.status": "ok" if util else "error", "soou.estado": res.estado,
             "soou.error_code": res.codigo_error, "soou.reason": res.motivo,
             "soou.checks": res.resumen_verificacion(),
-            "soou.restored": restaurado, "duration_ms": res.duracion_ms})
+            "soou.restored": restaurado, "duration_ms": res.duracion_ms,
+            **({"gen_ai.usage.input_tokens": uso["tokens_entrada"]}
+               if "tokens_entrada" in uso else {}),
+            **({"gen_ai.usage.output_tokens": uso["tokens_salida"]}
+               if "tokens_salida" in uso else {}),
+            **({"soou.cost_usd": uso["costo_usd"]} if "costo_usd" in uso else {})})
+    entregadas, mencionadas = notas_mencionadas(req.contexto, res.respuesta)
+    eventos.emitir(req.run_id, "agente_fin", ok=util, estado=res.estado,
+                   codigo=res.codigo_error, motivo=res.motivo, duracion_ms=res.duracion_ms,
+                   uso=uso, checks=res.resumen_verificacion(), restaurado=restaurado,
+                   modelo=modelo, notas_entregadas=entregadas, notas_mencionadas=mencionadas,
+                   respuesta=" ".join((res.respuesta or "").split())[:600], **base)
     res.modelo, res.reasoning = modelo, reasoning
     return res
 
@@ -317,6 +408,9 @@ def ejecutar_con_fallback(req, lista, al_empezar=None, al_fallar=None):
         intentos.append(res)
         if res.cumple("minimo"):
             return res, intentos
+        if n + 1 < len(lista):
+            eventos.emitir(req.run_id, "fallback", de=ad.name, a=lista[n + 1].name,
+                           motivo=res.motivo, paso=req.paso)
         if al_fallar:
             al_fallar(ad, res)
     return None, intentos
@@ -337,8 +431,16 @@ class InvocadorDestilado:
     nivel = "complex"             # persona: sintesis unica, con el modelo frontier
     nivel_destilado = "trivial"   # distill: corre solo y seguido -> lo mas barato
 
-    def __init__(self, run_id: str | None = None):
+    def __init__(self, run_id: str | None = None, origen: str = "cli"):
         self.run_id = run_id or nuevo_run_id()
+        self.origen = origen
+
+    def _abrir(self, operacion: str):
+        """El run de destilado se abre recien con el primer agente: un sync que no
+        tenia nada que destilar no deja un run vacio en el bus."""
+        if not eventos.esta_abierto(self.run_id):
+            eventos.emitir(self.run_id, "run_inicio", tarea=operacion, tipo_run="destilado",
+                           origen=self.origen, nivel=self._nivel(operacion))
 
     def _nivel(self, operacion: str) -> str:
         return self.nivel_destilado if operacion == "distill" else self.nivel
@@ -366,6 +468,7 @@ class InvocadorDestilado:
         sesiones se recalcula entre intentos). Reserva el cupo ANTES de anunciar."""
         if not config._budget_reserve(1):
             return _sin_presupuesto(agente, intento)
+        self._abrir(operacion)
         if al_empezar:
             al_empezar(agente)
         return intentar(agente, self._req(prompt, operacion, timeout, agente),
@@ -374,14 +477,28 @@ class InvocadorDestilado:
     def ejecutar(self, prompt: str, operacion: str, timeout: int = 1200,
                  al_empezar=None, al_fallar=None):
         """Prompt fijo con fallback: (resultado_util | None, intentos)."""
+        self._abrir(operacion)
         return ejecutar_con_fallback(self._req(prompt, operacion, timeout),
                                      self.candidatos(operacion), al_empezar, al_fallar)
+
+    def cerrar(self):
+        """Cierra el run de destilado si llego a abrirse."""
+        if eventos.esta_abierto(self.run_id):
+            intentos = [e for e in eventos.leer(self.run_id) if e.get("tipo") == "agente_fin"]
+            ok = any(e.get("ok") for e in intentos)
+            eventos.emitir(self.run_id, "run_fin", estado="ok" if ok else "fallo")
 
 
 def _con_invocador(fn):
     def cmd(args):
-        args.invocador = InvocadorDestilado()
-        return fn(args)
+        inv = InvocadorDestilado()
+        args.invocador = inv
+        from soou_core import visor          # capa alta: solo para la vista en vivo
+        try:
+            with eventos.observar(visor.VistaEnVivo(mostrar_inicio=True)):
+                return fn(args)
+        finally:
+            inv.cerrar()
     cmd.__name__, cmd.__doc__ = fn.__name__, fn.__doc__
     return cmd
 

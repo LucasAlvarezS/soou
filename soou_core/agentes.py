@@ -5,8 +5,10 @@ y el routing viven en soou.py.
 Extraido de soou.py (que lo re-exporta: `soou.<nombre>` sigue valiendo)."""
 
 from pathlib import Path
+import contextvars
 import json
 import os
+import threading
 import re
 import shutil
 import subprocess
@@ -147,6 +149,10 @@ def _launch(argv, *, stdin_text=None, timeout=1200, cwd=None):
                             subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd,
                             creationflags=noconsole, start_new_session=(os.name != "nt"))
+    en_vivo = SALIDA_VIVA.get()
+    if en_vivo is not None:
+        out, err = _comunicar_en_vivo(proc, stdin_text, timeout, en_vivo)
+        return subprocess.CompletedProcess(cmdarg, proc.returncode, out, err)
     try:
         out, err = proc.communicate(input=stdin_text, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -160,6 +166,83 @@ def _launch(argv, *, stdin_text=None, timeout=1200, cwd=None):
             pass
         raise
     return subprocess.CompletedProcess(cmdarg, proc.returncode, out, err)
+
+
+# Salida en vivo: quien quiera ver lo que el agente imprime MIENTRAS trabaja (el
+# ejecutor, para la vista en vivo) fija aqui un callback fn(linea, canal). Es un
+# ContextVar: no cambia la firma de ningun adaptador y cada hilo (modo dual) ve
+# el suyo. Sin callback, _launch se comporta exactamente como antes.
+SALIDA_VIVA = contextvars.ContextVar("soou_salida_viva", default=None)
+
+
+def _comunicar_en_vivo(proc, stdin_text, timeout, fn):
+    """Como communicate(), pero entregando cada linea a fn mientras llega."""
+    partes = {"stdout": [], "stderr": []}
+
+    def leer(stream, canal):
+        try:
+            for linea in iter(stream.readline, ""):
+                partes[canal].append(linea)
+                try:
+                    fn(linea.rstrip("\r\n"), canal)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    hilos = [threading.Thread(target=leer, args=(proc.stdout, "stdout"), daemon=True),
+             threading.Thread(target=leer, args=(proc.stderr, "stderr"), daemon=True)]
+    for h in hilos:
+        h.start()
+    if stdin_text is not None:
+        try:
+            proc.stdin.write(stdin_text)
+            proc.stdin.close()
+        except Exception:
+            pass
+    def cerrar():
+        for s in (proc.stdout, proc.stderr):
+            try:
+                s.close()
+            except Exception:
+                pass
+
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _matar_arbol(proc)
+        for h in hilos:
+            h.join(timeout=10)
+        cerrar()
+        raise
+    for h in hilos:
+        h.join(timeout=30)
+    cerrar()
+    return "".join(partes["stdout"]), "".join(partes["stderr"])
+
+
+def resumir_linea(linea: str) -> str:
+    """Linea de salida de un agente, legible. El stream-json de Claude se traduce
+    a lo que hace (herramienta + objetivo, o el texto); el resto pasa tal cual."""
+    s = (linea or "").strip()
+    if not s.startswith("{"):
+        return s[:200]
+    try:
+        d = json.loads(s)
+    except Exception:
+        return s[:200]
+    if d.get("type") == "assistant":
+        trozos = []
+        for c in (d.get("message") or {}).get("content") or []:
+            if c.get("type") == "tool_use":
+                ent = c.get("input") or {}
+                obj = (ent.get("file_path") or ent.get("path") or ent.get("pattern")
+                       or ent.get("command") or ent.get("description") or "")
+                trozos.append(f"🔧 {c.get('name', '')} {str(obj)[:120]}".rstrip())
+            elif c.get("type") == "text" and (c.get("text") or "").strip():
+                trozos.append(" ".join(c["text"].split())[:200])
+        return " · ".join(trozos)
+    return ""                     # system/user/result: ruido para la vista en vivo
 
 
 def _matar_arbol(proc):
@@ -216,7 +299,10 @@ class ClaudeAdapter(AgentAdapter):
             # ademas se niegan explicitamente las herramientas que escriben.
             argv += ["--permission-mode", "default",
                      "--disallowedTools", "Write", "Edit", "NotebookEdit", "Bash"]
-        argv += ["--output-format", "json"]
+        # stream-json (exige --verbose con -p): una linea JSON por evento, asi la
+        # vista en vivo ve cada herramienta que usa; la ultima linea trae el
+        # resultado, los tokens y el costo.
+        argv += ["--output-format", "stream-json", "--verbose"]
         if rutas.en_evaluacion():
             # eval: sin servidores MCP (ni el de soou), sin hooks (los de soou
             # inyectan el cerebro real) y sin guardar la sesion. Igual con y sin
@@ -227,12 +313,53 @@ class ClaudeAdapter(AgentAdapter):
             r = _launch(argv, stdin_text=prompt, timeout=timeout, cwd=cwd)
         except Exception as e:
             return fallo_lanzamiento(self.name, e)
-        try:
-            d = json.loads(r.stdout)
-            return {"ok": (not d.get("is_error")) and r.returncode == 0,
-                    "output": d.get("result", "")}
-        except Exception:
+        d = _resultado_claude(r.stdout or "")
+        if d is None:
             return {"ok": r.returncode == 0, "output": (r.stdout or r.stderr or "")}
+        out = {"ok": (not d.get("is_error")) and r.returncode == 0,
+               "output": d.get("result", "")}
+        uso = uso_claude(d)
+        if uso:
+            out["uso"] = uso
+        return out
+
+
+def _resultado_claude(stdout: str) -> dict | None:
+    """El objeto resultado de Claude: un JSON entero (json) o la ultima linea
+    type=result del stream (stream-json)."""
+    try:
+        d = json.loads(stdout)
+        if isinstance(d, dict):
+            return d
+    except Exception:
+        pass
+    for linea in reversed(stdout.splitlines()):
+        linea = linea.strip()
+        if not linea.startswith("{"):
+            continue
+        try:
+            d = json.loads(linea)
+        except Exception:
+            continue
+        if isinstance(d, dict) and d.get("type") == "result":
+            return d
+    return None
+
+
+def uso_claude(d: dict) -> dict:
+    """Tokens y costo tal como Claude los informa; lo que no informa no se inventa."""
+    u = d.get("usage") or {}
+    uso = {}
+    for k_in, k_out in (("input_tokens", "tokens_entrada"), ("output_tokens", "tokens_salida"),
+                        ("cache_read_input_tokens", "tokens_cache_leidos"),
+                        ("cache_creation_input_tokens", "tokens_cache_creados")):
+        if isinstance(u.get(k_in), (int, float)):
+            uso[k_out] = u[k_in]
+    if isinstance(d.get("total_cost_usd"), (int, float)):
+        uso["costo_usd"] = round(d["total_cost_usd"], 6)
+    if isinstance(d.get("num_turns"), int):
+        uso["turnos"] = d["num_turns"]
+    return uso
 
 
 class CodexAdapter(AgentAdapter):
