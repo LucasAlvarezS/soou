@@ -221,7 +221,11 @@ def resumen(run_id: str, filas: list | None = None, ahora: float | None = None) 
             if r["reparaciones"]:
                 r["reparaciones"][-1]["ok"] = e.get("ok")
         elif t == "revision":
-            r["revision"] = e
+            r["revision"] = e                       # la ultima ronda manda
+            r.setdefault("revisiones", []).append(e)
+            r["fase"] = f"revisado: {e.get('veredicto')}"
+        elif t == "correccion":
+            r["fase"] = f"corrigiendo {e.get('bloqueantes')} bloqueante(s) de la revisión"
         elif t == "run_fin":
             abierto = False
             r["fin"] = e["ts"]

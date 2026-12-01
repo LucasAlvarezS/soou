@@ -326,18 +326,122 @@ class RevisionTests(_Base):
 
             def run(self, *a, **k):
                 self.llamado = True
-                return {"ok": True, "output": "APROBAR\n- bien"}
+                return {"ok": True, "output": "SIN HALLAZGOS"}
 
         codex, claude = Lector("codex"), Lector("claude-code")
         with patch.object(ejecutor, "candidatos", return_value=[codex, claude]), \
                 patch.object(config, "_budget_reserve", return_value=True), \
                 patch.object(config, "_model_for", return_value=None), \
                 patch.object(config, "_reasoning_for", return_value=None):
-            veredicto, _ = visor.revisar_con_ia(rid)
-        self.assertEqual(veredicto, "aprobar")
+            r = visor.revisar_con_ia(rid)
+        self.assertEqual(r["veredicto"], "aprobar")
         self.assertFalse(codex.llamado)
         self.assertTrue(claude.llamado)
         self.assertEqual(eventos.resumen(rid)["revision"]["agente"], "claude-code")
+
+
+class NivelesDeRevisionTests(unittest.TestCase):
+    def test_el_veredicto_sale_de_los_niveles_no_del_modelo(self):
+        casos = [
+            ("APROBAR\n[bloqueante] a.py:3 - pierde datos", "rechazar"),
+            ("RECHAZAR\n- [menor] b.py:1 - nombre\n2. [preexistente] c.py - ya estaba",
+             "aprobar_con_observaciones"),
+            ("SIN HALLAZGOS", "aprobar"),
+            ("Todo se ve bien.", "sin_veredicto"),
+        ]
+        for texto, esperado in casos:
+            self.assertEqual(visor.veredicto_de(visor.hallazgos_de(texto), texto), esperado, texto)
+
+    def test_hallazgos_con_y_sin_vinetas(self):
+        h = visor.hallazgos_de("- [Bloqueante] x.py:1 - a\n* [menor] b\n1) [preexistente] c\n[otro] d")
+        self.assertEqual([x["nivel"] for x in h], ["bloqueante", "menor", "preexistente"])
+
+    def test_el_planner_y_un_revisor_previo_no_son_autores(self):
+        s = {"intentos": [{"agente": "claude-code", "ok": True, "paso": "plan"},
+                          {"agente": "codex", "ok": True, "paso": "revisión 1"},
+                          {"agente": "gemini", "ok": True, "paso": "1/2"},
+                          {"agente": "aider", "ok": False, "paso": "2/2"}]}
+        self.assertEqual(visor._autores(s), {"gemini"})
+
+
+class CorreccionTests(RevisionTests):
+    """Bloqueante -> el autor corrige -> se revalida -> segunda revision."""
+
+    def _agentes(self, wt):
+        class Escritor:
+            name, can_write, restriccion_lectura = "claude-code", True, "aprobacion_cli"
+            prompts = []
+
+            def available(self):
+                return True
+
+            def run(self, prompt, cwd=None, **k):
+                Escritor.prompts.append(prompt)
+                (Path(cwd) / "b.txt").write_text("b corregido\n", encoding="utf-8")
+                return {"ok": True, "output": "Corregido."}
+
+        class Revisor:
+            name, can_write, restriccion_lectura = "codex", False, "texto"
+            rondas = 0
+
+            def available(self):
+                return True
+
+            def run(self, prompt, **k):
+                Revisor.rondas += 1
+                return {"ok": True, "output": "[bloqueante] b.txt:1 - falta el corregido"
+                        if Revisor.rondas == 1 else "SIN HALLAZGOS"}
+        return Escritor, Revisor
+
+    def test_un_bloqueante_se_corrige_y_la_segunda_revision_aprueba(self):
+        _, wt, rid = self._repo_con_rama()
+        eventos.emitir(rid, "agente_fin", agente="claude-code", ok=True, paso="1/1")
+        Escritor, Revisor = self._agentes(wt)
+        cands = lambda nivel, modo, cfg=None: [Revisor()] if modo == "leer" else [Escritor()]
+        cfg = {"reparaciones": 0}
+        with patch.object(ejecutor, "candidatos", side_effect=cands), \
+                patch.object(config, "_budget_reserve", return_value=True), \
+                patch.object(config, "_model_for", return_value=None), \
+                patch.object(config, "_reasoning_for", return_value=None), \
+                patch.object(harness, "_run_validators", return_value=[("unittest", True, "OK")]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            r = harness.revisar_y_corregir(rid, cfg)
+        self.assertEqual(r["veredicto"], "aprobar")
+        self.assertEqual(Revisor.rondas, 2)
+        self.assertIn("falta el corregido", Escritor.prompts[0])
+        s = eventos.resumen(rid)
+        self.assertEqual([x["veredicto"] for x in s["revisiones"]], ["rechazar", "aprobar"])
+        log = subprocess.run(["git", "-C", str(wt), "log", "--format=%s"], capture_output=True,
+                             text=True, encoding="utf-8").stdout
+        self.assertIn("soou revisión: corrige 1 bloqueante", log)
+
+    def test_sin_bloqueantes_no_se_corrige_nada(self):
+        _, wt, rid = self._repo_con_rama()
+
+        class Revisor:
+            name, can_write, restriccion_lectura = "codex", False, "texto"
+
+            def available(self):
+                return True
+
+            def run(self, prompt, **k):
+                return {"ok": True, "output": "[menor] b.txt - podria tener otro nombre"}
+        with patch.object(ejecutor, "candidatos", return_value=[Revisor()]), \
+                patch.object(config, "_budget_reserve", return_value=True), \
+                patch.object(config, "_model_for", return_value=None), \
+                patch.object(config, "_reasoning_for", return_value=None), \
+                contextlib.redirect_stdout(io.StringIO()):
+            r = harness.revisar_y_corregir(rid, {})
+        self.assertEqual(r["veredicto"], "aprobar_con_observaciones")
+        self.assertFalse(any(e["tipo"] == "correccion" for e in eventos.leer(rid)))
+
+    def test_la_revision_automatica_solo_en_los_niveles_configurados(self):
+        _, _, rid = self._repo_con_rama()          # nivel "contextual"
+        with patch.object(harness, "revisar_y_corregir", return_value=None) as rev:
+            harness._revision_automatica(rid, {})
+            rev.assert_not_called()
+            harness._revision_automatica(rid, {"revision_automatica": ["contextual"]})
+            rev.assert_called_once()
 
 
 class RunExtremoAExtremoTests(_Base):

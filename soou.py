@@ -1185,6 +1185,8 @@ def main():
     p.add_argument("run_id", nargs="?", help="id o sufijo (sin id: el que espera decision)")
     p.add_argument("--diff", action="store_true", help="diff completo en vez del resumen")
     p.add_argument("--ai", action="store_true", help="revisor de otra familia (lectura segura)")
+    p.add_argument("--fix", action="store_true",
+                   help="revisa y manda los hallazgos bloqueantes a corregir; revalida y revisa")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--accept", action="store_true", help="merge de la rama en su repo")
     g.add_argument("--discard", action="store_true", help="descarta la rama y el worktree")
