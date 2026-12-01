@@ -274,6 +274,17 @@ def fallo_lanzamiento(nombre, e) -> dict:
             "output": f"error lanzando {nombre}: {e}"}
 
 
+# En escritura (siempre dentro del worktree aislado del run) el agente puede
+# correr los tests para comprobar su cambio antes de entregarlo; antes escribia
+# a ciegas porque en modo -p cada `python` pedia una aprobacion que nadie daba.
+# Solo comandos de test: nada de instalar, borrar ni tocar git.
+COMANDOS_DE_TEST = [
+    "Bash(python -m unittest:*)", "Bash(python -m pytest:*)", "Bash(pytest:*)",
+    "Bash(py -m unittest:*)", "Bash(python3 -m unittest:*)", "Bash(python3 -m pytest:*)",
+    "Bash(npm test:*)", "Bash(npm run test:*)", "Bash(cargo test:*)", "Bash(go test:*)",
+]
+
+
 class ClaudeAdapter(AgentAdapter):
     name = "claude-code"
     restriccion_lectura = "aprobacion_cli"
@@ -286,7 +297,8 @@ class ClaudeAdapter(AgentAdapter):
 
     def run(self, prompt, allow_write=False, timeout=1200, cwd=None, model=None,
             reasoning=None) -> dict:
-        tools = ["Read", "Grep", "Glob"] + (["Write", "Edit"] if allow_write else [])
+        tools = ["Read", "Grep", "Glob"] + (["Write", "Edit", *COMANDOS_DE_TEST]
+                                            if allow_write else [])
         argv = ["claude", "-p"]                    # el prompt va por stdin
         if model:
             argv += ["--model", model]

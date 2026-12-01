@@ -156,7 +156,8 @@ def resumen(run_id: str, filas: list | None = None, ahora: float | None = None) 
          "inicio": "", "fin": "", "estado": "desconocido", "fase": "", "paso": "",
          "pasos": [], "agente": "", "modelo": "", "intentos": [], "contextos": [],
          "validacion": None, "rama": "", "wt": "", "root": "", "decision": None,
-         "decision_pendiente": False, "uso": {}, "transcurrido_s": 0, "ultima_salida": ""}
+         "decision_pendiente": False, "uso": {}, "transcurrido_s": 0, "ultima_salida": "",
+         "reparaciones": []}
     if not filas:
         return r
     r["inicio"] = filas[0]["ts"]
@@ -211,7 +212,14 @@ def resumen(run_id: str, filas: list | None = None, ahora: float | None = None) 
             r["fase"] = f"fallback: {e.get('de', '')} -> siguiente"
         elif t == "validacion":
             r["validacion"] = e
-            r["fase"] = "validado"
+            r["fase"] = "validado" if e.get("veredicto") != "fallo" else "validación con fallos"
+        elif t == "reparacion":
+            r["reparaciones"].append({"intento": e.get("intento"), "fallas": e.get("fallas") or [],
+                                      "agente": e.get("agente"), "ok": None})
+            r["fase"] = f"reparando ({', '.join(e.get('fallas') or [])})"
+        elif t == "reparacion_fin":
+            if r["reparaciones"]:
+                r["reparaciones"][-1]["ok"] = e.get("ok")
         elif t == "revision":
             r["revision"] = e
         elif t == "run_fin":

@@ -270,6 +270,7 @@ class CoreTests(unittest.TestCase):
                     {"sub": "dos", "agent": None, "model": None, "status": "pending"},
                 ],
                 "validacion": "sin_verificacion_funcional",   # sin validadores: nunca "ok"
+                "reparaciones": 0,         # plan cortado: no se repara, se reanuda
                 "run_id": state["run_id"],
             })
         agente_que_no_debe_correr.run.assert_not_called()

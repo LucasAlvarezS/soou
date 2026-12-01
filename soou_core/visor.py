@@ -151,6 +151,12 @@ class VistaEnVivo:
             self._linea(f"   -> fallback {e.get('de')} -> {e.get('a')}: {e.get('motivo', '')[:120]}")
         elif t == "validacion" and self.repetir:
             self._linea(f"soou > validación: {e.get('veredicto')} — {e.get('texto', '')[:160]}")
+        elif t == "reparacion":
+            self._linea(f"soou > reparación {e.get('intento')}/{e.get('maximo')}: fallaron "
+                        f"{', '.join(e.get('fallas') or [])} -> {e.get('agente')} corrige")
+        elif t == "validacion" and not self.repetir and e.get("reparacion"):
+            self._linea(f"soou > validación tras la reparación {e.get('reparacion')}: "
+                        f"{e.get('veredicto')}")
         elif t == "revision":
             self._linea(f"soou > revisión ({e.get('agente')}): {e.get('veredicto')}")
         elif t == "run_fin":
@@ -286,8 +292,15 @@ def cmd_receipt(args):
         _p(f"   -> fallback {f.get('de')} -> {f.get('a')}: {f.get('motivo', '')[:150]}")
     if s["uso"]:
         _p(f"uso total  : {texto_uso(s['uso'])}  (solo lo que los agentes informan)")
+    for rep in s["reparaciones"]:
+        estado = {True: "corrigió", False: "no pudo"}.get(rep["ok"], "en curso")
+        _p(f"reparación : {rep['intento']} · fallaron {', '.join(rep['fallas'])} · "
+           f"{rep['agente']} {estado}")
     if s["validacion"]:
-        _p(f"validación : {s['validacion'].get('veredicto')} — {s['validacion'].get('texto', '')[:200]}")
+        extra = (f" (tras {s['validacion']['reparacion']} reparación(es))"
+                 if s["validacion"].get("reparacion") else "")
+        _p(f"validación : {s['validacion'].get('veredicto')}{extra} — "
+           f"{s['validacion'].get('texto', '')[:200]}")
     if s.get("revision"):
         _p(f"revisión   : {s['revision'].get('agente')} -> {s['revision'].get('veredicto')}")
     if s["rama"]:

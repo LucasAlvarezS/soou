@@ -130,9 +130,11 @@ def _make_worktree(root):
     return str(wt), branch, None
 
 
-def _run_validators(cwd, base=None):
+def _run_validators(cwd, base=None, detalle: dict | None = None):
     """Validadores detectables sobre el worktree. Devuelve [(nombre, ok, resumen)]
-    con ok = True (aprobado), False (fallo) o None (no se pudo ejecutar)."""
+    con ok = True (aprobado), False (fallo) o None (no se pudo ejecutar). Con
+    `detalle`, guarda ahi la cola completa de la salida de cada validador que
+    fallo: el resumen de 4 lineas no alcanza para que un agente lo corrija."""
     checks = []
     try:
         # con checkpoints por paso el trabajo ya esta commiteado: se compara contra
@@ -154,6 +156,8 @@ def _run_validators(cwd, base=None):
                                capture_output=True, text=True, timeout=120)
             checks.append(("py compile", c.returncode == 0,
                            ((c.stdout + c.stderr).strip() or "ok")[:300]))
+            if c.returncode != 0 and detalle is not None:
+                detalle["py compile"] = (c.stdout + c.stderr).strip()[-SALIDA_FALLO:]
         except Exception as e:
             checks.append(("py compile", False, str(e)[:200]))
     for nombre, argv, motivo in _detectar_validadores(cwd):
@@ -167,6 +171,8 @@ def _run_validators(cwd, base=None):
             salida = (r.stdout + "\n" + r.stderr).strip().splitlines()
             checks.append((nombre, r.returncode == 0,
                            (" | ".join(l.strip() for l in salida[-4:] if l.strip()) or "ok")[:400]))
+            if r.returncode != 0 and detalle is not None:
+                detalle[nombre] = "\n".join(salida)[-SALIDA_FALLO:]
         except subprocess.TimeoutExpired:
             checks.append((nombre, False, f"timeout ({VALIDATOR_TIMEOUT}s)"))
         except Exception as e:
@@ -175,6 +181,7 @@ def _run_validators(cwd, base=None):
 
 
 VALIDATOR_TIMEOUT = 900
+SALIDA_FALLO = 6000             # caracteres finales de la salida de un validador que fallo
 
 
 def _entorno_validador() -> dict:
@@ -325,6 +332,77 @@ def _verificacion_de_validadores(resultados) -> tuple:
     return "sin_verificacion_funcional", "parcial: sin verificacion funcional (" + detalle + ")"
 
 
+REPARACIONES = 2                # vueltas de reparacion por run ("reparaciones" en la config)
+
+PROMPT_REPARACION = (
+    "Los validadores del proyecto FALLARON despues del cambio hecho para esta tarea:\n"
+    "{tarea}\n\nFallos (cola de la salida de cada validador):\n{fallos}\n\n"
+    "Corrige el codigo para que pasen, con el cambio minimo.\n"
+    "- No borres, saltes, comentes ni debilites tests para que pasen. Si un test "
+    "contradice la tarea, corrigelo y explica por que.\n"
+    "- Si el fallo NO tiene relacion con el cambio (ya fallaba antes, falta una "
+    "dependencia del entorno), no toques nada y explicalo.\n"
+    "- Puedes correr los tests para comprobar tu correccion antes de terminar.")
+
+
+def _reparaciones(cfg) -> int:
+    try:
+        return max(0, int(cfg.get("reparaciones", REPARACIONES)))
+    except (TypeError, ValueError):
+        return REPARACIONES
+
+
+def _validar_y_reparar(wt_path, base, tarea, nivel, run_id, autor, cfg, checkpoint=False):
+    """Corre los validadores y, si FALLAN, devuelve la salida al agente que hizo
+    el cambio para que lo corrija en el mismo worktree; repite hasta que pasen o
+    se agoten las vueltas. Antes, un fallo solo se reportaba y el trabajo
+    quedaba roto en la rama. Devuelve (resultados, veredicto, texto, vueltas).
+
+    Cada reparacion pasa por el ejecutor (presupuesto, checkpoint del intento y
+    vuelta atras si no sirve) y se le EXIGEN cambios: un agente que concluye que
+    el fallo no es suyo no deja cambios y el bucle termina."""
+    maximo = _reparaciones(cfg)
+    vueltas = 0
+    while True:
+        detalle = {}
+        print("\n[validación]" + (f" (tras la reparación {vueltas})" if vueltas else ""))
+        resultados = list(_run_validators(wt_path, base, detalle=detalle))
+        _imprimir_validadores(resultados)
+        veredicto, texto = _verificacion_de_validadores(resultados)
+        eventos.emitir(run_id, "validacion", veredicto=veredicto, texto=texto,
+                       reparacion=vueltas,
+                       checks=[[n, ok_, b[:200]] for n, ok_, b in resultados])
+        if veredicto != "fallo" or vueltas >= maximo:
+            return resultados, veredicto, texto, vueltas
+        fallidos = [(n, detalle.get(n) or b) for n, ok_, b in resultados if ok_ is False]
+        lista = ejecutor.candidatos(nivel, "escribir", cfg)
+        lista.sort(key=lambda a: a.name != autor)          # primero, quien hizo el cambio
+        if not lista:
+            return resultados, veredicto, texto, vueltas
+        vueltas += 1
+        nombres = [n for n, _ in fallidos]
+        print(f"[reparación {vueltas}/{maximo}] fallaron {', '.join(nombres)} -> "
+              f"{lista[0].name} intenta corregirlo")
+        eventos.emitir(run_id, "reparacion", intento=vueltas, maximo=maximo, fallas=nombres,
+                       agente=lista[0].name)
+        fallos = "\n\n".join(f"### {n}\n{salida}" for n, salida in fallidos)
+        req = contrato.TaskRequest(
+            tarea=PROMPT_REPARACION.format(tarea=tarea[:2000], fallos=fallos[:12000]),
+            workspace=wt_path, modo="escribir", exige_cambios=True, run_id=run_id,
+            paso=f"reparación {vueltas}/{maximo}", nivel=nivel, operacion="repair")
+        res, _ = ejecutor.ejecutar_con_fallback(req, lista)
+        eventos.emitir(run_id, "reparacion_fin", intento=vueltas, ok=res is not None,
+                       agente=res.agente if res else None)
+        if res is None:
+            print(f"[reparación {vueltas}/{maximo}] ningún agente pudo corregirlo; "
+                  "queda la validación con fallos")
+            return resultados, veredicto, texto, vueltas
+        print(f"[reparación {vueltas}/{maximo}]    "
+              + " ".join(res.respuesta.split())[:300])
+        if checkpoint:
+            _checkpoint(wt_path, f"soou reparación {vueltas}: {', '.join(nombres)[:60]}")
+
+
 def _imprimir_validadores(resultados):
     for name, vok, brief in resultados:
         marca = {True: "OK   ", False: "FALLO", None: "NO EJ"}[vok]
@@ -421,6 +499,7 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
     eventos.emitir(run_id, "worktree", rama=branch, wt=wt_path, root=root)
     ok_all = True
     done = start
+    autor, nivel_ultimo = None, "complex"     # para la reparacion: quien escribio al final
     for idx in range(start, len(subs)):
         sub = subs[idx]
         i = idx + 1
@@ -481,6 +560,7 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
             state["checkpoints"] = state.get("checkpoints", 0) + 1
         eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx, estado="ok",
                        agente=res.agente)
+        autor, nivel_ultimo = res.agente, sublevel
         state["steps"][idx]["status"] = "done"
         done += 1
         state["done"] = done
@@ -489,17 +569,21 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
         if extract:
             print(f"[plan]    {extract}")
 
-    print("\n[validación]")
-    resultados = list(_run_validators(wt_path, state.get("base")))
-    _imprimir_validadores(resultados)
-    veredicto, texto = _verificacion_de_validadores(resultados)
+    # solo se repara un plan que termino sus pasos: uno cortado se reanuda primero
+    if ok_all:
+        resultados, veredicto, texto, vueltas = _validar_y_reparar(
+            wt_path, state.get("base"), prompt, nivel_ultimo, run_id, autor, cfg,
+            checkpoint=True)
+    else:
+        resultados, veredicto, texto, vueltas = _validar_y_reparar(
+            wt_path, state.get("base"), prompt, nivel_ultimo, run_id, autor,
+            {**cfg, "reparaciones": 0})
     state["validacion"] = {"funcional": "ok"}.get(veredicto, veredicto)
+    state["reparaciones"] = vueltas
     _write_plan_state(wt_path, state)
     ejecutor._traza({"gen_ai.operation.name": "validate", "soou.branch": branch,
                      "soou.run_id": run_id, "soou.status": state["validacion"],
                      "soou.reason": texto})
-    eventos.emitir(run_id, "validacion", veredicto=veredicto, texto=texto,
-                   checks=[[n, ok, b[:200]] for n, ok, b in resultados])
     if veredicto == "fallo":
         print("  [!] la validacion FALLO: revisa la rama antes de aceptar el merge.")
     elif veredicto == "sin_verificacion_funcional":
@@ -734,14 +818,10 @@ def _cmd_run(args):
         print("[error] todos los agentes fallaron.")
         eventos.emitir(run_id, "run_fin", estado="fallo", motivo="todos los agentes fallaron")
         return
-    print("\n[validación]")
-    resultados = list(_run_validators(wt_path))
-    _imprimir_validadores(resultados)
-    veredicto, verificado = _verificacion_de_validadores(resultados)
+    resultados, veredicto, verificado, _vueltas = _validar_y_reparar(
+        wt_path, None, prompt, level, run_id, res.agente, cfg)
     ejecutor._traza({"gen_ai.operation.name": "validate", "soou.branch": branch,
                      "soou.run_id": run_id, "soou.status": veredicto, "soou.reason": verificado})
-    eventos.emitir(run_id, "validacion", veredicto=veredicto, texto=verificado,
-                   checks=[[n, ok_, b[:200]] for n, ok_, b in resultados])
     _capture_run(prompt, res.agente, res.respuesta, verificado=verificado, run_id=run_id,
                  veredicto=veredicto)
     # COMMIT en la rama del worktree: si no, la rama queda == base y el
