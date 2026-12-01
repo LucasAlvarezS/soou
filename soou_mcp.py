@@ -225,6 +225,7 @@ def tool_query(args):
     out = [f"(BM25 + {backend} - RRF - {len(fused)} coincidencias)"]
     for score, n in fused[:limit]:
         out.append(_fmt(n, score))
+    brain.eventos.consulta("mcp", q, [n["name"] for _, n in fused[:limit]])
     return "\n\n".join(out)
 
 
@@ -235,6 +236,8 @@ def _recall_impl(prompt, notes):
         return "Prompt demasiado corto."
     paq = contexto.armar_paquete(prompt, notes, cwd=os.getcwd(), recorte=240,
                                  presupuesto=4000, resumen_proyecto=False)
+    brain.eventos.consulta("mcp", prompt, [p.nombre for p in paq.piezas], paq.usados,
+                           paq.presupuesto)
     if not paq.piezas:
         return "Sin coincidencias."
     modo = "nota exacta" if paq.modo == "nota exacta" else "semillas + vecinos del grafo"
@@ -308,11 +311,15 @@ def tool_orchestrate(args):
             if not brain._budget_allow():
                 return ("[budget] sin presupuesto hoy (" + brain._budget_left_str() +
                         "); no se dispara.")
-            if not brain._launch_plan_detached(task):
+            rid = brain._launch_plan_detached(task)
+            if not rid:
                 return "No se pudo lanzar la orquestacion en segundo plano."
+            corto = rid.rsplit("-", 1)[-1]
             return ("Orquestacion disparada en segundo plano (fan-out multiagente en un "
-                    "git worktree aparte). El trabajo quedara en una rama soou/run-* para "
-                    "revisar/mergear; sin auto-merge. Cada intento queda en 'soou trace'.")
+                    "git worktree aparte), run " + rid + ". Dile al usuario que puede "
+                    "seguirla en vivo con `soou watch " + corto + "`; al terminar, la "
+                    "revisa con `soou review " + corto + "` (sin auto-merge). Su CLI "
+                    "tambien vera el progreso en cada mensaje.")
     rec = ("resolve directo con el contexto" if level in ("trivial", "contextual")
            else "descompone y usa el harness (fan-out multi-agente)")
     return "\n".join([

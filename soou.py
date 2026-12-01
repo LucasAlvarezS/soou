@@ -89,6 +89,7 @@ from soou_core import vigencia  # noqa: E402,F401
 from soou_core import conformidad  # noqa: E402
 from soou_core import evaluacion  # noqa: E402
 from soou_core import contrato, ejecutor  # noqa: E402,F401
+from soou_core import eventos, visor  # noqa: E402,F401
 from soou_core.ejecutor import (  # noqa: E402,F401  (re-export)
     TRAZA_MIN_MUESTRAS,
     TRAZA_VIDA_MEDIA_DIAS,
@@ -347,6 +348,7 @@ def cmd_ingest(args):
         dest = dest_dir / f"{src.stem}-{indice.today()}{src.suffix}"
     shutil.copy2(src, dest)
     rel_src = dest.relative_to(rutas.ROOT).as_posix()
+    eventos.anotar("ingest", f"{args.title or src.stem} · {rel_src}")
 
     title = args.title or src.stem
     name = indice.slugify(title)
@@ -429,6 +431,9 @@ def cmd_lint(args):
     problemas = (len(s["broken"]) + len(s["placeholders"]) + len(s["stale"])
                  + len(s["vigencia"]))
     print(f"\nSalud: {'OK' if problemas == 0 else str(problemas) + ' pendientes'}")
+    eventos.anotar("lint", f"{s['total']} notas · {'OK' if problemas == 0 else str(problemas) + ' pendientes'}"
+                   f" · rotos {len(s['broken'])} · obsoletas {len(s['stale'])}"
+                   f" · huerfanas {len(s['orphans'])} · duplicados {len(s['duplicates'])}")
 
 
 # ---------------------------------------------------------------------------
@@ -671,23 +676,36 @@ def cmd_recall(args):
     # resumen del proyecto: llega en cada mensaje y el SessionStart ya lo da.
     paq = contexto.armar_paquete(prompt, todas, cwd=hook.get("cwd") or os.getcwd(),
                                  recorte=130, presupuesto=1200, resumen_proyecto=False)
-    if not paq.piezas:
+    nombres = [pz.nombre for pz in paq.piezas]
+    eventos.consulta("hook", prompt, nombres, paq.usados, paq.presupuesto)
+    aviso_on = config.load_config().get("hook_aviso", True)
+    # runs del harness corriendo o recien terminados: el usuario los ve en el CLI
+    # del agente aunque los haya lanzado otro proceso (MCP, UI)
+    runs_ = visor.lineas_aviso() if aviso_on else []
+    if not paq.piezas and not runs_:
         return
-    lines = contexto.como_hook(paq)
+    lines = contexto.como_hook(paq) if paq.piezas else []
 
-    # router advisory: sugerir orquestacion solo en tareas amplias/profundas
-    tier, reason, strat = router.classify_task(prompt, notes, paq.ranking)
-    router.log_classification(prompt, tier, reason)
-    if tier in ("T2", "T3") or "RIESGO" in strat:
-        lines.append(f"⚙️ Orquestación sugerida [{tier}]: {strat} ({reason})")
+    if paq.piezas:
+        # router advisory: sugerir orquestacion solo en tareas amplias/profundas
+        tier, reason, strat = router.classify_task(prompt, notes, paq.ranking)
+        router.log_classification(prompt, tier, reason)
+        if tier in ("T2", "T3") or "RIESGO" in strat:
+            lines.append(f"⚙️ Orquestación sugerida [{tier}]: {strat} ({reason})")
+    if runs_:
+        lines.append("Runs de soou (el usuario ya los ve; menciónalos solo si vienen al caso):")
+        lines.extend("  " + r for r in runs_)
 
     out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                   "additionalContext": "\n".join(lines)}}
     # aviso visible en el CLI del agente: systemMessage lo ve el usuario, no el modelo
-    if config.load_config().get("hook_aviso", True):
-        nombres = [pz.nombre for pz in paq.piezas]
-        out["systemMessage"] = (f"🧠 soou · {len(nombres)} nota(s): " + ", ".join(nombres[:4])
-                                + (" …" if len(nombres) > 4 else ""))
+    if aviso_on:
+        visibles = []
+        if nombres:
+            visibles.append(f"🧠 soou · {len(nombres)} nota(s): " + ", ".join(nombres[:4])
+                            + (" …" if len(nombres) > 4 else ""))
+        visibles.extend(runs_)
+        out["systemMessage"] = "\n".join(visibles)
     print(json.dumps(out, ensure_ascii=False))
 
 
@@ -1118,12 +1136,39 @@ def main():
     p.add_argument("--no-brain", action="store_true",
                    help="no envia contexto del cerebro al agente")
     p.add_argument("--resume", metavar="WORKTREE", help="reanuda un plan cortado desde la ruta de su worktree")
+    p.add_argument("--run-id", help=argparse.SUPPRESS)      # lo fija quien lanza en 2º plano
+    p.add_argument("--origen", help=argparse.SUPPRESS)      # cli | mcp | ui
     p.set_defaults(func=harness.cmd_run)
 
     p = sub.add_parser("trace", help="intentos de un run: agente, estado, motivo y verificaciones")
     p.add_argument("run_id", nargs="?", help="id del run (sin id: los ultimos)")
     p.add_argument("-n", type=int, default=10, help="cuantos runs listar sin id")
     p.set_defaults(func=ejecutor.cmd_trace)
+
+    p = sub.add_parser("watch", help="sigue un run en vivo (tambien los de segundo plano)")
+    p.add_argument("run_id", nargs="?", help="id o sufijo del run (sin id: el activo o el ultimo)")
+    p.add_argument("--list", action="store_true", help="lista los runs recientes y su estado")
+    p.add_argument("--once", action="store_true", help="muestra el estado y sale")
+    p.set_defaults(func=visor.cmd_watch)
+
+    p = sub.add_parser("receipt", help="recibo de un run: contexto, notas mencionadas, tokens, costo")
+    p.add_argument("run_id", nargs="?", help="id o sufijo del run (sin id: el ultimo)")
+    p.add_argument("--json", action="store_true", help="salida JSON")
+    p.set_defaults(func=visor.cmd_receipt)
+
+    p = sub.add_parser("review", help="revisa un run antes de decidir: recibo, diff, revisor IA")
+    p.add_argument("run_id", nargs="?", help="id o sufijo (sin id: el que espera decision)")
+    p.add_argument("--diff", action="store_true", help="diff completo en vez del resumen")
+    p.add_argument("--ai", action="store_true", help="revisor de otra familia (lectura segura)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--accept", action="store_true", help="merge de la rama en su repo")
+    g.add_argument("--discard", action="store_true", help="descarta la rama y el worktree")
+    p.set_defaults(func=visor.cmd_review)
+
+    p = sub.add_parser("consultas", help="que consultaron los agentes al cerebro y que recibieron")
+    p.add_argument("--dias", type=int, default=7)
+    p.add_argument("-n", type=int, default=10, help="cuantas ultimas mostrar")
+    p.set_defaults(func=visor.cmd_consultas)
 
     p = sub.add_parser("profile", help="perfil de despliegue activo + capacidades + agentes")
     p.add_argument("--set", help="cambia el perfil activo (single/team/enterprise)")

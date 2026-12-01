@@ -454,7 +454,9 @@ class ClasificadorYRecallTests(unittest.TestCase):
 
     def test_recall_con_texto_no_lee_stdin(self):
         with patch.object(soou.sesiones, "read_hook_stdin", side_effect=AssertionError("leyo stdin")), \
-             patch.object(soou.indice, "compute_graph", return_value=([], [], [])):
+             patch.object(soou.indice, "compute_graph", return_value=([], [], [])), \
+             patch.object(soou.eventos, "consulta"), \
+             patch.object(soou.visor, "lineas_aviso", return_value=[]):
             soou.cmd_recall(argparse.Namespace(text=["harness", "planner"]))
 
 
