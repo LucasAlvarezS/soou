@@ -101,8 +101,10 @@ abajo, y eso es lo que mantiene las importaciones sin ciclos.
 | memoria | `sesiones.py` | Captura y cosecha de sesiones (L0) |
 | | `destilado.py` | Destilado Nivel A y Nivel B, sync |
 | | `compactar.py` | `compact`: archivado, rotación de logs, limpieza de enlaces |
+| | `eventos.py` | El bus de eventos de los runs (`runs/eventos/<run>.jsonl`), el registro de consultas (`runs/consultas.jsonl`) y `log.md` |
 | arriba | `ejecutor.py` | El ejecutor único: candidatos, un intento (presupuesto, checkpoint, verificación, traza), fallback, `soou trace` |
 | | `harness.py` | La orquestación sobre el ejecutor: worktrees, validadores, planes, `run` |
+| | `visor.py` | Lo que el usuario ve del harness: vista en vivo, `watch`, `receipt`, `review`, `consultas`, el aviso del hook |
 | | `conformidad.py` | `agents --conformance`: prueba un agente a través del ejecutor |
 | | `evaluacion.py` | `eval --tareas`: el valor de la memoria sobre el corpus inventado, con y sin ella |
 | | `instalacion.py` | `init`, `status`, `uninstall`: hooks, MCP, sync programado |

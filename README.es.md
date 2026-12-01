@@ -339,6 +339,23 @@ en el cerebro. `soou trace` lista los runs recientes; `soou trace RUN_ID` muestr
 cada intento con agente, modelo, estado, código de error, duración y por qué soou
 pasó al agente siguiente.
 
+**Todo visible mientras pasa.** Cada run escribe un bus de eventos
+(`runs/eventos/RUN_ID.jsonl`): la clasificación, el contexto que envió (qué notas,
+cuánto del presupuesto, cuántas quedaron fuera), el plan, el inicio de cada
+agente, un latido, la salida del agente a medida que llega (en Claude, cada
+herramienta que usa), tokens y costo cuando el agente los informa, fallbacks,
+validación, rama y tu decisión. `run` lo muestra en vivo. `soou watch` sigue
+cualquier run, también los que lanzan el MCP o la interfaz en segundo plano.
+Mientras trabajas en Claude Code, el hook de recall muestra los runs en curso y
+anuncia una vez los que terminan. `soou receipt RUN` es el registro completo:
+contexto por paso, qué notas entregadas menciona la respuesta, tokens, costo,
+intentos y veredicto. `soou review RUN` pone el recibo junto al diff; `--ai` pide
+la revisión a un agente que no escribió el cambio; `--accept` mezcla en el repo
+del propio run (si el merge choca, se aborta y nada cambia) y `--discard` lo
+descarta. `soou consultas` muestra qué le preguntaron al cerebro el hook, el MCP y
+los runs, y qué notas recibieron; `log.md` guarda una cronología simple, de solo
+agregar (`## [fecha] run | ...`), de runs, decisiones, destilado, ingest y lint.
+
 **Planes.** `run --plan` divide una tarea compleja en pasos ordenados y los corre
 en un mismo worktree, con un checkpoint por paso. El estado vive en
 `.soou-plan.json`: si se acaba el presupuesto o algo lo corta, `run --resume
@@ -361,6 +378,10 @@ python soou.py run "implementa el cambio" --write
 python soou.py run --resume RUTA_DEL_WORKTREE
 python soou.py run "tarea" --dry           # la decisión, sin ejecutar nada
 python soou.py trace                       # runs recientes y sus intentos
+python soou.py watch                       # sigue el run activo en vivo (o: watch --list)
+python soou.py receipt RUN                 # contexto, notas mencionadas, tokens, costo, veredicto
+python soou.py review RUN [--ai] [--accept | --discard]
+python soou.py consultas                   # qué le preguntaron los agentes al cerebro
 ```
 
 ## Comandos

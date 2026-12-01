@@ -100,8 +100,10 @@ which is what keeps the imports free of cycles.
 | memory | `sesiones.py` | Capture and harvesting of sessions (L0) |
 | | `destilado.py` | Level A and Level B distillation, sync |
 | | `compactar.py` | `compact`: archiving, log rotation, link cleanup |
+| | `eventos.py` | The run event bus (`runs/eventos/<run>.jsonl`), the query log (`runs/consultas.jsonl`) and `log.md` |
 | top | `ejecutor.py` | The single executor: candidates, one attempt (budget, checkpoint, verification, trace), fallback, `soou trace` |
 | | `harness.py` | Orchestration on top of the executor: worktrees, validators, plans, `run` |
+| | `visor.py` | What the user sees of the harness: live view, `watch`, `receipt`, `review`, `consultas`, the hook notice |
 | | `conformidad.py` | `agents --conformance`: checks an agent through the executor |
 | | `evaluacion.py` | `eval --tareas`: the value of memory over the fictional corpus, with and without it |
 | | `instalacion.py` | `init`, `status`, `uninstall`: hooks, MCP, scheduled sync |
