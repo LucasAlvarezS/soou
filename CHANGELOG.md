@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed: stale notes are detected by content, not mtime
+
+- `scan` and `ingest` write `src_hash` (sha256 of the sources' bytes,
+  concatenated in order) next to `src_mtime`. `is_stale` compares that hash when
+  present: a `touch` without content changes no longer flags a note. Notes
+  without `src_hash` keep the mtime check. A missing source never counts as a
+  change, also when a note has several sources and one is gone.
+- `soou provenance --apply` seals `src_hash` into older notes whose sources did
+  not change since `src_mtime`; never a stale or `pinned` note, and nothing is
+  written without `--apply`. `lint` reports how many notes could be sealed.
+- Sources registered by `ingest` (`sources/<area>/...`, relative to the data
+  folder) now resolve, so their notes can be flagged as stale.
+
 ### Changed: AI distillation uses the cheapest configured model
 
 - Level B (`distill`, `sync --deep`, the SessionEnd hook) no longer runs at the

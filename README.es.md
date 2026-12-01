@@ -202,6 +202,15 @@ solo protección contra sobrescritura.
 su procedencia; `--apply` la escribe. Solo toca notas del Nivel A y nunca una
 `pinned`.
 
+Una nota está obsoleta cuando cambiaron sus fuentes. `scan` e `ingest` guardan
+`src_hash` (sha256 de los bytes de las fuentes, concatenadas en orden) junto a
+`src_mtime`, así que un `touch` o un checkout que conserva los bytes ya no marca
+la nota; una fuente que no existe nunca cuenta como cambio. Las notas viejas,
+solo con `src_mtime`, conservan el criterio por mtime. `soou provenance --apply`
+también sella `src_hash` en esas notas, pero solo si sus fuentes no cambiaron
+desde `src_mtime`, existen todas y la nota no es `pinned`; `lint` muestra
+cuántas se podrían sellar. Sin `--apply` no se escribe nada.
+
 ## El harness
 
 ### El agente que ya usas

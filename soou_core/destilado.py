@@ -189,18 +189,34 @@ def migrar_procedencia(aplicar: bool = False) -> list:
 
 
 def cmd_provenance(args):
-    """`soou provenance [--apply]`: la migracion opcional de procedencia."""
+    """`soou provenance [--apply]`: las migraciones opcionales de procedencia.
+
+    1) source_session/verification/recorded_at en las notas del Nivel A.
+    2) src_hash en las notas con src_mtime cuya fuente no cambio
+       (indice.sellar_hashes: nunca sella obsoletas ni toca pinned).
+    Sin --apply no escribe nada."""
     aplicar = getattr(args, "apply", False)
     cambios = migrar_procedencia(aplicar)
     if not cambios:
         print("[ok] ninguna nota generada sin procedencia.")
+    else:
+        for nombre, campos in cambios[:10]:
+            print(f"  {nombre}: " + ", ".join(f"{k}={v}" for k, v in campos.items()))
+        if len(cambios) > 10:
+            print(f"  ... y {len(cambios) - 10} mas")
+        print(f"[{'ok' if aplicar else 'vista previa'}] {len(cambios)} nota(s) "
+              + ("actualizadas." if aplicar else "se actualizarian; corre con --apply para escribir."))
+    sellos = indice.sellar_hashes(aplicar)
+    if not sellos:
+        print("[ok] ninguna nota con src_mtime pendiente de src_hash.")
         return
-    for nombre, campos in cambios[:10]:
-        print(f"  {nombre}: " + ", ".join(f"{k}={v}" for k, v in campos.items()))
-    if len(cambios) > 10:
-        print(f"  ... y {len(cambios) - 10} mas")
-    print(f"[{'ok' if aplicar else 'vista previa'}] {len(cambios)} nota(s) "
-          + ("actualizadas." if aplicar else "se actualizarian; corre con --apply para escribir."))
+    for nombre, valor in sellos[:10]:
+        print(f"  {nombre}: src_hash={valor[:12]}...")
+    if len(sellos) > 10:
+        print(f"  ... y {len(sellos) - 10} mas")
+    print(f"[{'ok' if aplicar else 'vista previa'}] {len(sellos)} nota(s) "
+          + ("selladas con src_hash." if aplicar
+             else "se sellarian con src_hash; corre con --apply para escribir."))
 
 
 def _write_last_sync(made):

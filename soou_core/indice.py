@@ -228,23 +228,114 @@ def source_files(meta: dict) -> list[Path]:
         if not s or s.startswith("http"):
             continue
         p = (rutas.ROOT.parent / s)
+        # scan las guarda relativas a la carpeta de proyectos (ROOT.parent);
+        # ingest, relativas a ROOT (sources/<area>/...). Se prueba la segunda
+        # solo si la primera no existe.
+        if not p.exists() and (rutas.ROOT / s).exists():
+            p = rutas.ROOT / s
         paths.append(p)
     return paths
 
 
-def is_stale(note: dict) -> bool:
-    """True si alguna fuente de la nota cambio despues de registrarla."""
-    stored = note["meta"].get("src_mtime")
+def calcular_src_hash(paths) -> str | None:
+    """sha256 (hex) de los bytes de las fuentes, concatenadas en el orden dado.
+
+    Devuelve None si no hay fuentes o si alguna no existe o no se puede leer:
+    un hash parcial no es comparable con el guardado, y una fuente ausente no
+    debe parecer un cambio de contenido."""
+    import hashlib
+    paths = list(paths)
+    if not paths:
+        return None
+    h = hashlib.sha256()
+    for p in paths:
+        try:
+            if not Path(p).is_file():
+                return None
+            h.update(Path(p).read_bytes())
+        except OSError:
+            return None
+    return h.hexdigest()
+
+
+def _stale_por_mtime(meta: dict) -> bool:
+    """Criterio viejo: alguna fuente existente tiene mtime posterior a src_mtime."""
+    stored = meta.get("src_mtime")
     if not stored or not str(stored).strip().isdigit():
         return False
-    stored = int(stored)
-    for p in source_files(note["meta"]):
+    stored = int(str(stored).strip())
+    for p in source_files(meta):
         try:
             if p.exists() and int(p.stat().st_mtime) > stored:
                 return True
         except Exception:
             pass
     return False
+
+
+def is_stale(note: dict) -> bool:
+    """True si alguna fuente de la nota cambio despues de registrarla.
+
+    Con `src_hash` en el frontmatter decide el contenido: obsoleta solo si el
+    hash actual difiere (un touch o una copia que conserva bytes no cuenta).
+    Si falta alguna fuente el hash no es recalculable: la ausente no cuenta como
+    cambio y las que existen se juzgan por `src_mtime`, si la nota lo tiene.
+    Sin `src_hash` se conserva el criterio por mtime."""
+    meta = note["meta"]
+    guardado = str(meta.get("src_hash") or "").strip().lower()
+    if not guardado:
+        return _stale_por_mtime(meta)
+    actual = calcular_src_hash(source_files(meta))
+    if actual is not None:
+        return actual != guardado
+    return _stale_por_mtime(meta)
+
+
+def sellar_hash(nota: dict, aplicar: bool = False) -> str | None:
+    """Migracion: agrega `src_hash` a una nota que solo tiene `src_mtime`.
+
+    Solo sella si es seguro afirmar que el contenido actual de las fuentes es
+    el que la nota registro: la nota tiene src_mtime, no es obsoleta por mtime,
+    todas sus fuentes existen, no esta pinned y no tiene ya src_hash. Devuelve
+    el hash que se sellaria (o se sello) o None si no corresponde. Sin
+    `aplicar` no escribe nada."""
+    meta = nota["meta"]
+    if str(meta.get("pinned", "")).lower() == "true" or meta.get("src_hash"):
+        return None
+    if not str(meta.get("src_mtime") or "").strip().isdigit():
+        return None                        # sin base: no se puede saber si cambio
+    if _stale_por_mtime(meta):
+        return None                        # nunca sellar una nota obsoleta
+    fuentes = source_files(meta)
+    valor = calcular_src_hash(fuentes)
+    if valor is None:
+        return None
+    if _stale_por_mtime(meta):             # cambio mientras se leia: no sellar
+        return None
+    if aplicar:
+        ruta = Path(nota["path"])
+        raw = ruta.read_text(encoding="utf-8")
+        fin = raw.find("\n---", 3)
+        if not raw.startswith("---") or fin == -1:
+            return None
+        # releer del disco: el indice puede estar atrasado respecto del archivo
+        actual = parse_note(ruta)["meta"]
+        if str(actual.get("pinned", "")).lower() == "true" or actual.get("src_hash"):
+            return None
+        ruta.write_text(raw[:fin] + f"\nsrc_hash: {valor}" + raw[fin:], encoding="utf-8")
+    return valor
+
+
+def sellar_hashes(aplicar: bool = False) -> list:
+    """`sellar_hash` sobre todas las notas de wiki/. Devuelve [(nombre, hash)]."""
+    cambios = []
+    for n in build_index():
+        valor = sellar_hash(n, aplicar)
+        if valor:
+            cambios.append((n["name"], valor))
+    if aplicar and cambios:
+        build_index()
+    return cambios
 
 
 TIPOS_DE_NOTA = ("concept", "decision", "person", "source", "reference", "event")

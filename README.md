@@ -203,6 +203,15 @@ protection.
 their provenance; `--apply` writes it. It only touches Level A notes and never a
 `pinned` one.
 
+A note is stale when its sources changed. `scan` and `ingest` record `src_hash`
+(sha256 of the sources' bytes, concatenated in order) next to `src_mtime`, so a
+`touch` or a checkout that keeps the bytes no longer flags a note; a missing
+source never counts as a change. Older notes with only `src_mtime` keep the
+mtime check. `soou provenance --apply` also seals `src_hash` into those older
+notes, but only when their sources have not changed since `src_mtime`, all of
+them exist and the note is not `pinned`; `lint` shows how many could be sealed.
+Without `--apply` nothing is written.
+
 ## The harness
 
 ### Whatever agent you already use

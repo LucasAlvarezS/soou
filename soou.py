@@ -358,12 +358,15 @@ def cmd_ingest(args):
     if note_path.exists():
         print(f"[aviso] ya existe la nota {note_path.name}; solo se registro la fuente.")
     else:
+        src_hash = indice.calcular_src_hash([dest])
         note_path.write_text(
             "---\n"
             f"name: {name}\n"
             f"area: {args.area}\n"
             "type: source\n"
             f"sources: [{rel_src}]\n"
+            f"src_mtime: {int(dest.stat().st_mtime)}\n"
+            + (f"src_hash: {src_hash}\n" if src_hash else "") +
             "pinned: false\n"
             f"updated: {indice.today()}\n"
             "---\n\n"
@@ -427,6 +430,13 @@ def cmd_lint(args):
     section("Posibles duplicados", s["duplicates"], lambda x: f"{x[0]} ~ {x[1]}")
     section("Vigencia (reemplazos rotos o vigentes en conflicto)", s["vigencia"],
             lambda x: f"{x['nota']}: {x['problema']}")
+
+    # informativo, no cuenta como problema: notas viejas que se pueden sellar
+    # con src_hash (vista previa, no escribe nada)
+    sellables = indice.sellar_hashes(aplicar=False)
+    if sellables:
+        print(f"\nSin src_hash (fuente sin cambios, sellables): {len(sellables)}"
+              f"  -> corre 'soou provenance --apply'")
 
     problemas = (len(s["broken"]) + len(s["placeholders"]) + len(s["stale"])
                  + len(s["vigencia"]))
@@ -886,11 +896,13 @@ def cmd_scan(args):
                 mtime = int(md.stat().st_mtime)
             except Exception:
                 mtime = 0
+            src_hash = indice.calcular_src_hash([md])
             note = rutas.WIKI / area / f"{mslug}.md"
             if write_generated(note,
                 f"---\nname: {mslug}\narea: {area}\ntype: doc\n"
                 f"sources: [{(d.relative_to(root)/relmd).as_posix()}]\n"
                 f"src_mtime: {mtime}\n"
+                + (f"src_hash: {src_hash}\n" if src_hash else "") +
                 f"pinned: false\ngenerated: scan\nupdated: {indice.today()}\n---\n\n"
                 f"# {title}\n\nDoc de [[proj-{pslug}]] ({relmd}).{cross}\n\n{snippet}\n"):
                 imported += 1
