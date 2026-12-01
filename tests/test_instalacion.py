@@ -9,6 +9,7 @@ import datetime as dt
 import io
 import importlib.util
 import json
+import os
 import sys
 import tempfile
 import time
@@ -144,6 +145,19 @@ class ChequeoDeInstalacionTests(unittest.TestCase):
     def test_unos_hooks_sanos_pasan(self):
         self._escribir_hooks(sys.executable, self.guion)
         self.assertTrue(self._estado()["hooks de Claude"][0])
+
+    def test_python_sin_ruta_y_guion_estilo_git_bash_estan_vivos(self):
+        # asi los deja Claude Code en Windows: python "/c/Users/.../soou.py" recall
+        guion = self.guion.replace("\\", "/")
+        if os.name == "nt":
+            guion = "/" + guion[0].lower() + guion[2:]
+        (self.home / ".claude" / "settings.json").write_text(
+            json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{
+                "type": "command",
+                "command": 'python "' + guion + '" recall 2>/dev/null || true'}]}]}}),
+            encoding="utf-8")
+        with patch.object(soou.instalacion.shutil, "which", return_value="/usr/bin/python"):
+            self.assertTrue(self._estado()["hooks de Claude"][0])
 
     def test_detecta_un_mcp_con_interprete_muerto(self):
         (self.home / ".claude.json").write_text(

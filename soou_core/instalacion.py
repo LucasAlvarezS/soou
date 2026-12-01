@@ -119,7 +119,10 @@ def _install_claude_hooks(force: bool = False) -> str:
     events = {"SessionStart": "context", "PreCompact": "capture",
               "SessionEnd": "session-end"}
     for ev, sub in events.items():
-        entry = {"hooks": [{"type": "command", "command": f'"{py}" "{script}" {sub}'}]}
+        h = {"type": "command", "command": f'"{py}" "{script}" {sub}'}
+        if ev == "SessionStart":
+            h["statusMessage"] = "🧠 soou cargando el cerebro..."
+        entry = {"hooks": [h]}
         hooks.setdefault(ev, []).append(entry)
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -205,6 +208,28 @@ def _rutas_de_comando(texto: str) -> list:
     return re.findall(r'"([^"]+)"', texto or "")
 
 
+def _ruta_nativa(ruta: str) -> str:
+    """'/c/Users/x' (Git Bash, como lo escribe Claude Code) -> 'C:/Users/x' en Windows."""
+    m = re.match(r"^/([a-zA-Z])(/.*)?$", ruta or "")
+    if os.name == "nt" and m:
+        return m.group(1).upper() + ":" + (m.group(2) or "/")
+    return ruta
+
+
+def _interprete_vivo(exe: str) -> bool:
+    """Ruta existente, o nombre suelto ('python') que el PATH resuelve."""
+    return bool(exe) and (Path(_ruta_nativa(exe)).exists() or shutil.which(exe) is not None)
+
+
+def _interprete_y_guion(comando: str):
+    """(interprete, guion .py) de una linea de hook, con o sin comillas en cada uno."""
+    fichas = [a or b for a, b in re.findall(r'"([^"]+)"|(\S+)', comando or "")]
+    if not fichas:
+        return "", ""
+    guion = next((f for f in fichas[1:] if f.lower().endswith(".py")), "")
+    return fichas[0], _ruta_nativa(guion)
+
+
 def _tarea_sync_instalada():
     """(ejecutable, argumentos) del disparador de sync, o None si no esta.
 
@@ -271,10 +296,10 @@ def _chequear_instalacion() -> list:
     else:
         rotos = []
         for c in comandos:
-            partes = _rutas_de_comando(c)
-            if not partes or not Path(partes[0]).exists():
+            exe, script = _interprete_y_guion(c)
+            if not _interprete_vivo(exe):
                 rotos.append("interprete muerto")
-            elif len(partes) > 1 and Path(partes[1]) != Path(guion):
+            elif script and Path(script) != Path(guion):
                 rotos.append("apunta a otra copia")
         if rotos:
             fuera.append(("hooks de Claude", False,
@@ -294,7 +319,7 @@ def _chequear_instalacion() -> list:
     else:
         cmd = str(srv.get("command", ""))
         args = [str(a) for a in (srv.get("args") or [])]
-        if not Path(cmd).exists():
+        if not _interprete_vivo(cmd):
             fuera.append(("servidor MCP", False, "el interprete ya no existe: " + cmd, "mcp"))
         elif not any(Path(a) == Path(rutas.CODE_DIR / "soou_mcp.py") for a in args):
             fuera.append(("servidor MCP", False, "apunta a otra copia de soou_mcp.py", "mcp"))
