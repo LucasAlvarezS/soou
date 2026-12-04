@@ -328,6 +328,12 @@ Otros agentes ACP no se verificaron.
 1. **Clasificar.** La tarea recibe un nivel (`trivial`, `contextual`, `complex`,
    `ambiguous/high-risk`) y el router elige los agentes candidatos, en orden: la
    preferencia de `routing` para ese nivel y luego el historial de cada agente.
+   El historial cuenta cómo terminó el run, no si el agente cambió archivos:
+   primero tu decisión de aceptar o descartar, luego la última revisión y luego
+   la validación. Mira primero el mismo tipo de tarea (construir, editar,
+   auditar, preguntar) y el nivel entero si ese tipo tiene menos de 3 pasos. Un
+   agente que falla más de lo que acierta pasa al final; fuera de eso, el orden
+   no cambia.
    Quedan fuera los que no pueden cumplir el modo: una lectura solo usa agentes
    cuyo modo lectura se aplica de verdad, y la escritura descarta los que solo
    hablan por API.

@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 from soou_core import (agentes, compactar, config, contrato, destilado, eventos, registro,
-                       rutas, sesiones)
+                       router, rutas, sesiones)
 
 
 # --------------------------------------------------------------- trazas e historial
@@ -45,17 +45,56 @@ def _traza(evento: dict):
 
 
 TRAZA_VIDA_MEDIA_DIAS = 14      # peso de un resultado: se divide a la mitad cada 14 dias
-TRAZA_MIN_MUESTRAS = 3.0        # bajo esto no hay evidencia suficiente para reordenar
+TRAZA_MIN_MUESTRAS = 3          # pasos reales (sin ponderar) para tener evidencia
+TRAZA_TASA_MINIMA = 0.5         # bajo esta tasa de exito ponderada, el agente baja
 
 
-def _historial_agentes(nivel: str, ahora: float | None = None) -> dict:
-    """{agente: (exitos_ponderados, total_ponderado)} para un nivel, con decaimiento.
+def tipo_de_tarea(tarea: str) -> str:
+    """build | edit | audit | question, con el mismo criterio que el router."""
+    return router.task_kind(" " + (tarea or "").lower() + " ") if tarea else ""
+
+
+def resultado_del_run(run_id: str, cache: dict | None = None) -> str | None:
+    """'ok' / 'error' del trabajo del run segun la senal mas fuerte que haya, o
+    None si no hay ninguna. En orden: tu decision (aceptar/descartar), la ultima
+    revision y la validacion. Que el agente "cambio archivos" no es exito: un
+    agente que rompia los tests sumaba aciertos y nunca bajaba en el orden."""
+    if not run_id:
+        return None
+    if cache is not None and run_id in cache:
+        return cache[run_id]
+    r = eventos.resumen(run_id)
+    out = None
+    decision = str(r.get("decision") or "")
+    revisiones = r.get("revisiones") or []
+    validacion = r.get("validacion") or {}
+    if decision.startswith("aceptad"):
+        out = "ok"
+    elif decision.startswith("descartad"):
+        out = "error"
+    elif revisiones and revisiones[-1].get("veredicto") == "rechazar":
+        out = "error"
+    elif revisiones and str(revisiones[-1].get("veredicto", "")).startswith("aprobar"):
+        out = "ok"
+    elif validacion.get("veredicto") == "fallo":
+        out = "error"
+    elif validacion.get("veredicto") == "funcional":
+        out = "ok"
+    if cache is not None:
+        cache[run_id] = out
+    return out
+
+
+def _historial_agentes(nivel: str, ahora: float | None = None, tipo: str | None = None) -> dict:
+    """{agente: (exitos_ponderados, total_ponderado, pasos)} para un nivel (y un
+    tipo de tarea, si se pide), con decaimiento. Un paso cuenta como exito solo
+    si el RUN salio bien (resultado_del_run); sin esa senal, el paso por si mismo.
     Un rechazo (el agente no podia cumplir el modo) no cuenta como fallo suyo."""
     f = sesiones._runs_dir() / "trazas.jsonl"
     if not f.exists():
         return {}
     ahora = ahora or time.time()
-    stats = {}
+    stats, cache = {}, {}
     try:
         lineas = f.read_text(encoding="utf-8").splitlines()[-compactar.LOG_MAX_LINEAS:]
     except OSError:
@@ -69,26 +108,37 @@ def _historial_agentes(nivel: str, ahora: float | None = None) -> dict:
             continue
         if r.get("soou.estado") in ("rechazado", "cancelado"):
             continue
+        if tipo and r.get("soou.task_kind") != tipo:
+            continue
         agente = r.get("gen_ai.agent.name")
         try:
             edad = (ahora - dt.datetime.fromisoformat(r["ts"]).timestamp()) / 86400
         except Exception:
             continue
+        exito = r.get("soou.status") == "ok"
+        if exito and r.get("soou.mode") != "plan":     # el plan no escribe el codigo
+            exito = resultado_del_run(r.get("soou.run_id"), cache) != "error"
         peso = 0.5 ** (max(edad, 0) / TRAZA_VIDA_MEDIA_DIAS)
-        ok, tot = stats.get(agente, (0.0, 0.0))
-        stats[agente] = (ok + (peso if r.get("soou.status") == "ok" else 0.0), tot + peso)
+        ok, tot, n = stats.get(agente, (0.0, 0.0, 0))
+        stats[agente] = (ok + (peso if exito else 0.0), tot + peso, n + 1)
     return stats
 
 
-def _ordenar_por_historial(agentes_: list, nivel: str) -> list:
+def _ordenar_por_historial(agentes_: list, nivel: str, tipo: str | None = None) -> list:
     """Learned routing conservador: respeta el orden configurado, pero manda al
-    final a un agente que, con evidencia suficiente, falla mas de lo que acierta
-    en este nivel. Estable: sin historial no cambia nada."""
-    hist = _historial_agentes(nivel)
+    final a un agente que, con evidencia suficiente, falla mas de lo que acierta.
+    Mira primero su historial en este TIPO de tarea (un agente puede ser bueno en
+    backend y malo en frontend del mismo nivel) y, si ahi no hay evidencia, el
+    del nivel entero. Estable: sin historial no cambia nada."""
+    por_nivel = _historial_agentes(nivel)
+    por_tipo = _historial_agentes(nivel, tipo=tipo) if tipo else {}
 
     def malo(a):
-        ok, tot = hist.get(a.name, (0.0, 0.0))
-        return tot >= TRAZA_MIN_MUESTRAS and ok / tot < 0.5
+        for hist in (por_tipo, por_nivel):
+            ok, tot, n = hist.get(a.name, (0.0, 0.0, 0))
+            if n >= TRAZA_MIN_MUESTRAS and tot > 0:
+                return ok / tot < TRAZA_TASA_MINIMA
+        return False
     return sorted(agentes_, key=malo)
 
 
@@ -241,9 +291,9 @@ def nuevo_run_id() -> str:
     return "run-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
 
 
-def candidatos(nivel: str, modo: str, cfg: dict | None = None) -> list:
+def candidatos(nivel: str, modo: str, cfg: dict | None = None, tarea: str = "") -> list:
     """Agentes disponibles que pueden cumplir el modo, en orden: routing del
-    nivel (eje costo) y luego historial aprendido."""
+    nivel (eje costo) y luego historial aprendido (del tipo de la tarea, si se da)."""
     cfg = cfg or config.load_config()
     avail = [a for a in registro.build_adapters() if a.available()]
     if modo == "escribir":       # los solo-API no aplican cambios en disco
@@ -253,7 +303,7 @@ def candidatos(nivel: str, modo: str, cfg: dict | None = None) -> list:
     order = (cfg.get("routing") or {}).get(nivel, [])
     if order:
         avail.sort(key=lambda a: order.index(a.name) if a.name in order else len(order))
-    return _ordenar_por_historial(avail, nivel)
+    return _ordenar_por_historial(avail, nivel, tipo_de_tarea(tarea))
 
 
 def _sin_presupuesto(ad, intento):
@@ -375,6 +425,7 @@ def intentar(ad, req, intento: int = 0, reservado: bool = False):
             "gen_ai.request.model": modelo, "soou.level": req.nivel,
             "soou.run_id": req.run_id, "soou.step": req.paso, "soou.attempt": intento,
             "soou.mode": req.operacion or ("run-write" if req.escritura else "run-read"),
+            "soou.task_kind": tipo_de_tarea(req.tarea),
             "soou.status": "ok" if util else "error", "soou.estado": res.estado,
             "soou.error_code": res.codigo_error, "soou.reason": res.motivo,
             "soou.checks": res.resumen_verificacion(),

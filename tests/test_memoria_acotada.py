@@ -436,12 +436,72 @@ class _Agente:
 
 
 class RoutingAprendidoTests(Entorno):
-    def _trazas(self, agente, ok, n, nivel="complex"):
-        for _ in range(n):
+    def _trazas(self, agente, ok, n, nivel="complex", run="", tipo="", modo="run-write"):
+        for i in range(n):
             with patch.object(soou.config, "load_config", return_value={}):
                 soou._traza({"gen_ai.operation.name": "execute_step",
                              "gen_ai.agent.name": agente, "soou.level": nivel,
-                             "soou.status": "ok" if ok else "error"})
+                             "soou.status": "ok" if ok else "error",
+                             "soou.run_id": f"{run}-{i}" if run else "",
+                             "soou.task_kind": tipo, "soou.mode": modo})
+
+    def _orden(self, nivel="complex", tarea=""):
+        a = [_Agente("claude-code"), _Agente("codex")]
+        with patch.object(soou.config, "load_config", return_value={}):
+            return [x.name for x in soou.ejecutor._ordenar_por_historial(
+                a, nivel, soou.ejecutor.tipo_de_tarea(tarea))]
+
+    def test_tres_fallos_recientes_alcanzan(self):
+        """Con el peso por antiguedad, 3 fallos de hace segundos pesaban 2,9999 y
+        quedaban bajo el minimo de 3: hacian falta 4."""
+        self._trazas("claude-code", False, 3)
+        self.assertEqual(self._orden(), ["codex", "claude-code"])
+
+    def test_cambiar_archivos_no_es_exito_si_la_validacion_fallo(self):
+        """El agente 'cumplia' (cambio archivos) aunque rompiera los tests."""
+        self._trazas("claude-code", True, 3, run="run-roto")
+        for i in range(3):
+            soou.eventos.emitir(f"run-roto-{i}", "validacion", veredicto="fallo")
+        self.assertEqual(self._orden(), ["codex", "claude-code"])
+
+    def test_tu_decision_manda_sobre_la_validacion(self):
+        self._trazas("claude-code", True, 3, run="run-ok")
+        for i in range(3):
+            soou.eventos.emitir(f"run-ok-{i}", "validacion", veredicto="fallo")
+            soou.eventos.emitir(f"run-ok-{i}", "decision", accion="aceptado")
+        self.assertEqual(self._orden(), ["claude-code", "codex"])
+        self.assertEqual(soou.ejecutor.resultado_del_run("run-ok-0"), "ok")
+
+    def test_descartar_y_revision_rechazada_cuentan_como_fallo(self):
+        soou.eventos.emitir("run-d", "decision", accion="descartado")
+        soou.eventos.emitir("run-r", "revision", veredicto="rechazar")
+        soou.eventos.emitir("run-a", "revision", veredicto="aprobar_con_observaciones")
+        self.assertEqual(soou.ejecutor.resultado_del_run("run-d"), "error")
+        self.assertEqual(soou.ejecutor.resultado_del_run("run-r"), "error")
+        self.assertEqual(soou.ejecutor.resultado_del_run("run-a"), "ok")
+        self.assertIsNone(soou.ejecutor.resultado_del_run("run-sin-senales"))
+
+    def test_el_plan_no_paga_por_el_codigo(self):
+        self._trazas("claude-code", True, 3, run="run-plan", modo="plan")
+        for i in range(3):
+            soou.eventos.emitir(f"run-plan-{i}", "decision", accion="descartado")
+        self.assertEqual(self._orden(), ["claude-code", "codex"])
+
+    def test_aprende_por_tipo_de_tarea(self):
+        """Bueno en un tipo y malo en otro del mismo nivel: antes promediaba 50 % y
+        nunca bajaba en ninguno."""
+        self._trazas("claude-code", True, 5, tipo="edit")
+        self._trazas("claude-code", False, 4, tipo="build")
+        self.assertEqual(self._orden(tarea="agrega un formulario de contacto"),
+                         ["codex", "claude-code"])
+        self.assertEqual(self._orden(tarea="corrige el bug del parser"),
+                         ["claude-code", "codex"])
+        self.assertEqual(self._orden(), ["claude-code", "codex"], "sin tipo: el nivel entero, 5 de 9")
+
+    def test_la_traza_guarda_el_tipo_de_tarea(self):
+        self.assertEqual(soou.ejecutor.tipo_de_tarea("agrega un test"), "build")
+        self.assertEqual(soou.ejecutor.tipo_de_tarea("qué hace esto"), "question")
+        self.assertEqual(soou.ejecutor.tipo_de_tarea(""), "")
 
     def test_sin_historial_respeta_el_orden(self):
         a = [_Agente("claude-code"), _Agente("codex")]

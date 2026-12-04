@@ -325,7 +325,12 @@ of `agents --conformance` pass. Other ACP agents have not been verified.
 1. **Classify.** The task gets a level (`trivial`, `contextual`, `complex`,
    `ambiguous/high-risk`) and the router picks the candidate agents for it, in
    order: the `routing` preference for that level, then each agent's track
-   record. Agents that cannot honour the mode are left out (a read-only run
+   record. The record counts how the run ended, not whether the agent changed
+   files: your accept or discard first, then the last review, then validation.
+   It looks at the same kind of task first (build, edit, audit, question) and
+   at the whole level when that kind has under 3 steps. An agent that fails
+   more than it succeeds moves to the end; the order never changes otherwise.
+   Agents that cannot honour the mode are left out (a read-only run
    only takes agents whose read mode is enforced; writes skip API-only agents).
 2. **Context.** The same context package as everywhere else, within
    `context_budget`: the project summary, its current rules and decisions, and

@@ -403,7 +403,7 @@ def _validar_y_reparar(wt_path, base, tarea, nivel, run_id, autor, cfg, checkpoi
         if veredicto != "fallo" or vueltas >= maximo:
             return resultados, veredicto, texto, vueltas
         fallidos = [(n, detalle.get(n) or b) for n, ok_, b in resultados if ok_ is False]
-        lista = ejecutor.candidatos(nivel, "escribir", cfg)
+        lista = ejecutor.candidatos(nivel, "escribir", cfg, tarea)
         lista.sort(key=lambda a: a.name != autor)          # primero, quien hizo el cambio
         if not lista:
             return resultados, veredicto, texto, vueltas
@@ -458,7 +458,7 @@ def revisar_y_corregir(run_id: str, cfg: dict | None = None, corregir: bool = Tr
     bloqueantes = [h for h in r["hallazgos"] if h["nivel"] == "bloqueante"]
     autores = visor._autores(s)
     nivel = s.get("nivel") or "complex"
-    lista = ejecutor.candidatos(nivel, "escribir", cfg)
+    lista = ejecutor.candidatos(nivel, "escribir", cfg, s.get("tarea") or "")
     lista.sort(key=lambda a: a.name not in autores)       # primero, quien escribio
     if not lista:
         return r
@@ -600,7 +600,7 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
         fused, _ = indice.rank_notes(sub, notes)
         tier, reason, strat = router.classify_task(sub, notes, fused)
         sublevel, _ = router.flow_for(tier, reason)
-        lista = ejecutor.candidatos(sublevel, "escribir", cfg)
+        lista = ejecutor.candidatos(sublevel, "escribir", cfg, sub)
         paso = f"{i}/{len(subs)}"
         eventos.emitir(run_id, "paso_inicio", paso=paso, indice=idx, sub=sub, nivel=sublevel)
         if not lista:
@@ -797,7 +797,7 @@ def _cmd_run(args):
     allow_write = getattr(args, "write", False)   # seguridad: escribir solo si se pide explícito
     modo = "escribir" if allow_write else "leer"
     caps = cfg["caps"]
-    avail = ejecutor.candidatos(level, modo, cfg)
+    avail = ejecutor.candidatos(level, modo, cfg, prompt)
     # dual-agent: nivel ambiguo/alto-riesgo + perfil con parallel_agents + ≥2 agentes.
     # Verificación cruzada (lectura/plan); no se combina con escritura por seguridad.
     dual = (level == "ambiguous/high-risk" and caps.get("parallel_agents")

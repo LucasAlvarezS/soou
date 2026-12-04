@@ -399,7 +399,7 @@ class CorreccionTests(RevisionTests):
         _, wt, rid = self._repo_con_rama()
         eventos.emitir(rid, "agente_fin", agente="claude-code", ok=True, paso="1/1")
         Escritor, Revisor = self._agentes(wt)
-        cands = lambda nivel, modo, cfg=None: [Revisor()] if modo == "leer" else [Escritor()]
+        cands = lambda nivel, modo, cfg=None, tarea="": [Revisor()] if modo == "leer" else [Escritor()]
         cfg = {"reparaciones": 0}
         with patch.object(ejecutor, "candidatos", side_effect=cands), \
                 patch.object(config, "_budget_reserve", return_value=True), \
