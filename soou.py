@@ -606,6 +606,53 @@ def cmd_eval(args):
         print(json.dumps({x: r[x] for x in ("k", "global", "por_tipo")}, ensure_ascii=False))
 
 
+def cmd_eval_router(args):
+    """Exactitud del nivel y precision/recall del riesgo del router. Casos: los
+    del repo (tests/golden_router*.json) + los tuyos en eval/router.json, o solo
+    --archivo. El riesgo se mide aparte porque sus dos errores cuestan distinto:
+    un falso positivo manda la tarea al modelo caro con revision; un falso
+    negativo deja pasar algo destructivo sin doble-check."""
+    if getattr(args, "archivo", None):
+        fuentes = [Path(args.archivo)]
+    else:
+        fuentes = sorted((CODE_DIR / "tests").glob("golden_router*.json"))
+        fuentes.append(rutas.EVAL_DIR / "router.json")
+    casos = []
+    for f in fuentes:
+        if f.exists():
+            casos += json.loads(f.read_text(encoding="utf-8")).get("casos", [])
+    if not casos:
+        print("[eval] no hay casos del router.")
+        return
+    notes = indice.load_notes() if getattr(args, "real", False) else []
+    rankear = (lambda q, ns: indice.rank_notes(q, ns)[0]) if notes else None
+    r = router.evaluar_router(casos, notes, rankear)
+    rg = r["riesgo"]
+    print(f"== eval router · {r['n']} casos · retrieval {'real' if rankear else 'vacio'} ==")
+    print(f"nivel   exactitud {r['exactitud_nivel']:.2f}")
+    print(f"riesgo  precision {rg['precision']:.2f}  recall {rg['recall']:.2f}  "
+          f"(falsos +{rg['falsos_positivos']}  falsos -{rg['falsos_negativos']})")
+    print("\nconfusion (fila = esperado, columna = router):")
+    cortos = {n: n.split("/")[0][:10] for n in router.NIVELES}
+    print(" " * 12 + "".join(f"{cortos[n]:>11}" for n in router.NIVELES))
+    for e in router.NIVELES:
+        print(f"{cortos[e]:<12}" + "".join(f"{r['confusion'][e][n]:>11}" for n in router.NIVELES))
+    print("\npor tipo de caso:")
+    for t, a in sorted(r["por_trampa"].items()):
+        print(f"  {t:<20} {a['ok']}/{a['n']}")
+    if getattr(args, "detalle", False):
+        for titulo, filas in (("falsos positivos de riesgo", r["fp"]),
+                              ("falsos negativos de riesgo", r["fn"]),
+                              ("nivel distinto", r["errores_nivel"])):
+            if filas:
+                print(f"\n{titulo}:")
+                for f in filas:
+                    print(f"  - {f['q'][:70]}  ({f['esperado']} -> {f['nivel']})")
+    if getattr(args, "json", False):
+        print(json.dumps({x: r[x] for x in ("n", "exactitud_nivel", "riesgo", "confusion")},
+                         ensure_ascii=False))
+
+
 def cmd_classify(args):
     notes = indice.load_notes()
     prompt = " ".join(args.text)
@@ -1233,7 +1280,12 @@ def main():
     p.add_argument("--guardar", action="store_true",
                    help="con --tareas: guarda el resultado en benchmarks/tareas/")
     p.add_argument("--si", action="store_true", help="con --agente: no pide confirmacion")
-    p.set_defaults(func=lambda a: evaluacion.cmd_eval_tareas(a) if a.tareas else cmd_eval(a))
+    p.add_argument("--router", action="store_true",
+                   help="mide el router (nivel y riesgo) contra casos etiquetados")
+    p.add_argument("--real", action="store_true",
+                   help="con --router: usa el retrieval de tu cerebro (si no, solo el texto)")
+    p.set_defaults(func=lambda a: evaluacion.cmd_eval_tareas(a) if a.tareas
+                   else cmd_eval_router(a) if a.router else cmd_eval(a))
 
     p = sub.add_parser("uninstall",
                        help="quita la integracion con el sistema (no toca tu conocimiento)")

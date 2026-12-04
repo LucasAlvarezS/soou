@@ -426,6 +426,7 @@ Instalado es `soou COMANDO`; desde un checkout, `python soou.py COMANDO`. Con
 |---|---|
 | `eval` | Calidad del retrieval: hit@1, recall@k y MRR |
 | `eval --tareas` | Si la memoria ayuda, con y sin ella, sobre un corpus inventado |
+| `eval --router` | Calidad del router: exactitud del nivel y precisión/recall del riesgo sobre tareas etiquetadas |
 
 | Instalación y mantenimiento | Para qué |
 |---|---|
@@ -587,6 +588,23 @@ soou eval --detalle      # hit@1, recall@5 y MRR, separado por tipo de consulta
 Un set fijo sobre `tests/fixtures/` protege un piso de calidad en el CI, con las
 consultas léxicas separadas de las paráfrasis, que es donde la búsqueda por
 palabras sufre.
+
+### ¿El router acierta? (`eval --router`)
+
+```bash
+soou eval --router --detalle   # solo las heurísticas del texto, igual en toda máquina
+soou eval --router --real      # con el retrieval de tu cerebro
+```
+
+El router es heurístico, así que se mide: tareas etiquetadas en
+`tests/golden_router.json` (el set con que se ajustan las reglas),
+`tests/golden_router_control.json` (escrito antes de ajustarlas) y las tuyas en
+`eval/router.json`. El riesgo tiene precisión y recall propios porque sus dos
+errores cuestan distinto: un falso positivo manda la tarea al modelo caro con
+revisión automática; un falso negativo deja pasar algo destructivo sin doble
+chequeo. El riesgo se juzga por el verbo que manda cada cláusula y sobre qué actúa,
+no por palabras sueltas: "por qué falló el deploy" no es riesgo, "vacía la tabla
+de sesiones" sí. Límite conocido: la jerga fuera de las listas de verbos.
 
 ### ¿La memoria ayuda? (`eval --tareas`)
 

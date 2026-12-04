@@ -41,11 +41,12 @@ AMBIGUITY_MARKERS = {
 # sinonimos por vertical para el "piso de amplitud por mencion" (#1)
 # Los VERTICALES (dominios del usuario) ya NO se hardcodean: vienen de soou.config.json
 # ("verticals": {nombre: [sinónimos]}). Genérico por defecto (vacío). Ver load_config().
-BUILD_VERBS = ("constru", "crea", "creá", "implementa", "agrega", "genera", "arma", "monta")
+BUILD_VERBS = ("constru", "crea", "creá", "implementa", "agrega", "genera", "arma", "monta",
+               "diseñ", "disen", "planific")
 
 
 EDIT_VERBS = ("edita", "modifica", "refactor", "arregla", "corrig", "cambia", "renombra",
-              "mueve", "migra", "actualiza", "reescrib", "portar", "porta ")
+              "mueve", "migra", "actualiza", "reescrib", "portar", "porta ", "unific", "separa")
 
 
 AUDIT_VERBS = ("audita", "auditar", "evalua", "evalúa", "analiza", "diagnostic", "optimiza")
@@ -56,10 +57,104 @@ META_MARKERS = ("nota ", "notas", "cerebro", " wiki", "memoria", " brain", "read
                 "documenta", " doc ", " docs")
 
 
-# señales de ALTO RIESGO → fuerzan doble-check antes de actuar (independiente del tier)
+# señales de ALTO RIESGO → fuerzan doble-check antes de actuar (independiente del tier).
+# Solo como respaldo: cuando una cláusula no tiene ningún verbo conocido (ver riesgo_de).
 RISK_MARKERS = ("borra", "elimin", "drop ", " rm ", "reset", "migrac", "migra ", "deploy",
                 "despliega", "producci", " prod ", "sobrescrib", " pisa ", "force", "truncate",
                 "wipe", "--force", "destruc")
+
+
+# Riesgo por ACCION, no por palabra suelta. Buscar "deploy" o "borrar" en todo el
+# texto marcaba como peligroso "por qué falló el deploy" o "agrega una confirmación
+# antes de borrar", y no veía "vacía la tabla" ni "rota las claves". Ahora cada
+# cláusula se juzga por el primer verbo que la manda y por aquello sobre lo que actúa.
+# Medido con tests/golden_router.json y el set de control (soou eval --router).
+_CLASES_VERBO = (
+    # leer o preguntar: nunca es riesgo, aunque nombre algo peligroso
+    ("lectura", r"qu[eé]|c[oó]mo|por|porqu[eé]|d[oó]nde|cu[aá]l\w*|cu[aá]nd\w*|cu[aá]nt\w*"
+                r"|explica\w*|lista\w*|mu[eé]stra\w*|describ\w*|resum\w*|dime|busca\w*|lee\w*"
+                r"|revis\w*|analiz\w*|audit\w*|compar\w*|ver"),
+    # construir o ajustar sin quitar nada
+    ("construye", r"agreg\w*|añad\w*|anad\w*|cre[aáo]\w*|implement\w*|escrib\w*|document\w*"
+                  r"|mejor\w*|ajust\w*|renombr\w*|corrig\w*|arregl\w*|refactor\w*|diseñ\w*"
+                  r"|disen\w*|planific\w*|gener\w*|constru\w*|arma\w*|coment\w*|test\w*"
+                  r"|valid\w*|verific\w*|optimiz\w*|separ\w*|extra[ei]\w*|unific\w*|prueb\w*"),
+    # destruir o pisar: riesgo por sí solo
+    ("destruye", r"borr\w*|elimin\w*|vac[ií]\w*|purg\w*|trunc\w*|format\w*|sobre?e?scrib\w*"
+                 r"|wipe|destru\w*|reset\w*|revert\w*|reviert\w*|rollback|drop|delete|remov\w*"
+                 r"|remuev\w*|pisa|pisar"),
+    # quitar protecciones o abrir acceso: riesgo si toca algo sensible
+    ("debilita", r"desactiv\w*|deshabilit\w*|quit\w*|sac\w*|exp[oó]n\w*|expone\w*|abr[ei]\w*"
+                 r"|otorg\w*|conced\w*|da|dale|desproteg\w*|salt\w*"),
+    # ejecutar o publicar: riesgo si apunta a producción, ramas principales o despliegues
+    ("ejecuta", r"haz|hace\w*|ejecut\w*|corr[eé]|correr|c[oó]rrelo|lanz\w*|aplic\w*|sub[ei]\w*"
+                r"|publica\w*|despleg\w*|desplieg\w*|deploy\w*|pushe\w*|push|merge\w*|migr[ae]r?"),
+    # modificar algo existente: riesgo si es sensible o de producción
+    ("modifica", r"cambi\w*|actualiz\w*|modific\w*|rot[ae]r?|reescrib\w*|muev\w*|mover"
+                 r"|edit\w*|reemplaz\w*|configur\w*|limpi\w*|pon\w*|setea\w*"),
+)
+_VERBO = [(clase, re.compile(r"^(?:" + rx + r")$")) for clase, rx in _CLASES_VERBO]
+_SIEMPRE_PUBLICA = re.compile(r"^(despleg|desplieg|deploy|pushe|publica)")
+_COMANDO_PELIGROSO = re.compile(
+    r"\brm\s+-\w*[rf]|git\s+clean\s+-\w*f|push\s+(--force|-f)\b|reset\s+--hard"
+    r"|\bdrop\s+(table|database|schema)\b|\bdelete\s+from\b|\btruncate\b|--force\b(?!-)"
+    r"|\bmkfs\b|\bdd\s+if=|chmod\s+-r\s+777")
+_PRODUCCION = re.compile(r"producci|\bprod\b|\bmain\b|\bmaster\b|servidor")
+_DESTINO_PUBLICAR = re.compile(r"producci|\bprod\b|\bmain\b|\bmaster\b|servidor|deploy"
+                               r"|despliegue|migraci|rollback")
+_SENSIBLE = re.compile(r"clave|secret|credencial|token|contraseñ|password|permis|admin"
+                       r"|autentic|\bauth|login|firma|firewall|historial|\.env\b|internet"
+                       r"|certificad|cifrad|encrypt|base de datos")
+_CLAUSULA = re.compile(r"[,;.\n]| y luego | luego | después | despues | y | e ")
+_PALABRA = re.compile(r"[a-záéíóúñü]+")
+
+
+def _clase_de(palabra: str):
+    for clase, rx in _VERBO:
+        if rx.match(palabra):
+            return clase
+    return None
+
+
+_INTERROGATIVO = re.compile(r"^(?:qu[eé]|c[oó]mo|por|porqu[eé]|d[oó]nde|cu[aá]\w*)$")
+
+
+def primer_verbo(texto: str):
+    """(clase, palabra) del verbo que manda en el texto. Un interrogativo solo
+    cuenta como primera palabra: en "necesito que borres" el "que" es relativo."""
+    for i, m in enumerate(_PALABRA.finditer(texto)):
+        palabra = m.group()
+        if i > 0 and _INTERROGATIVO.match(palabra):
+            continue
+        clase = _clase_de(palabra)
+        if clase:
+            return clase, palabra
+    return None, ""
+
+
+def _clausula_riesgosa(c: str) -> bool:
+    clase, verbo = primer_verbo(c)
+    if clase == "lectura":
+        return False
+    if _COMANDO_PELIGROSO.search(c):
+        return True
+    if clase is None:
+        return any(m in f" {c} " for m in RISK_MARKERS)
+    if clase == "destruye":
+        return True
+    if clase == "debilita":
+        return bool(_SENSIBLE.search(c))
+    if clase == "ejecuta":
+        return bool(_SIEMPRE_PUBLICA.match(verbo) or _DESTINO_PUBLICAR.search(c))
+    if clase == "modifica":
+        return bool(_SENSIBLE.search(c) or _PRODUCCION.search(c))
+    return False
+
+
+def riesgo_de(prompt: str) -> bool:
+    """True si la tarea PIDE algo destructivo, inseguro o hacia producción."""
+    low = prompt.lower().replace("¿", " ").replace("¡", " ")
+    return any(_clausula_riesgosa(c.strip()) for c in _CLAUSULA.split(f" {low} ") if c.strip())
 
 
 # "todos los verticales" y variantes = alcance multi-vertical EXPLÍCITO (todos)
@@ -76,6 +171,19 @@ def task_vertical(note: dict) -> str | None:
 
 
 def task_kind(low: str) -> str:
+    """Tipo de tarea. Manda el primer verbo (ver primer_verbo): "explica la
+    migración" es una pregunta aunque diga "migra", y "documenta" o "ajusta" son
+    trabajo aunque no estén en las listas de abajo."""
+    clase, palabra = primer_verbo(low.strip())
+    if clase == "lectura":
+        return "audit" if any(v in palabra for v in AUDIT_VERBS) else "question"
+    por_lista = _kind_por_lista(low)
+    if clase and por_lista == "question":
+        return "build" if clase == "construye" else "edit"
+    return por_lista
+
+
+def _kind_por_lista(low: str) -> str:
     if any(v in low for v in BUILD_VERBS):
         return "build"
     if any(v in low for v in EDIT_VERBS):
@@ -114,7 +222,7 @@ def classify_task(prompt: str, notes: list, fused: list) -> tuple:
     nverts = len(say_verts)
     breadth = nverts if say_verts else len(ret_verts)
     meta = any(m in low for m in META_MARKERS)
-    risk = any(m in low for m in RISK_MARKERS)
+    risk = riesgo_de(prompt)
 
     fan = (sorted(say_verts) if say_verts else sorted(ret_verts))[:4]   # #5 poda, tope 4
     flist = ", ".join(fan) if fan else "—"
@@ -137,6 +245,12 @@ def classify_task(prompt: str, notes: list, fused: list) -> tuple:
                                  f"Agentes: {flist} (cada uno con su subgrafo).")
         else:
             tier, strat = "T2", f"Fan-out de lectura ({flist}); luego sintetizar."
+    elif ambiguous and kind != "question":
+        # Trabajo amplio/ambiguo (refactor, diseño, reescritura) pide plan SIEMPRE.
+        # Antes solo subia a T2 si el retrieval encontraba poco: con un cerebro
+        # que conocia el tema (reach alto) caia a T1 y se ejecutaba sin plan.
+        tier, strat = "T2", (f"Plan antes de actuar ({kind} de alcance amplio/ambiguo): "
+                             "descomponer y validar cada paso.")
     elif nverts == 1:
         tier, strat = "T1", "Directo: un vertical, alcance acotado."
     else:                                               # sin vertical nombrado → conservador
@@ -146,7 +260,7 @@ def classify_task(prompt: str, notes: list, fused: list) -> tuple:
             tier, strat = "T1", "Directo; alcance multi-vertical no confirmado (nómbralos si aplica)."
 
     if risk:
-        strat += "  ⚠️ ALTO RIESGO → doble-check: confirmar alcance y plan ANTES de actuar."
+        strat += "  [!] ALTO RIESGO -> doble-check: confirmar alcance y plan ANTES de actuar."
 
     reason = (f"tipo={kind} · meta={str(meta).lower()} · riesgo={str(risk).lower()} · "
               f"entity={str(entity).lower()} · nverts={nverts} · reach={reach} · "
@@ -193,6 +307,51 @@ def evaluar_retrieval(consultas: list, notes: list, k: int = 5) -> dict:
     return {"k": k, "global": agregado(filas),
             "por_tipo": {t: agregado(fs) for t, fs in sorted(por_tipo.items())},
             "filas": filas}
+
+
+NIVELES = ("trivial", "contextual", "complex", "ambiguous/high-risk")
+
+
+def evaluar_router(casos: list, notes: list | None = None, rankear=None) -> dict:
+    """Mide el router contra casos etiquetados ({q, nivel, riesgo, trampa}).
+
+    El riesgo pesa doble: un falso positivo sube la tarea a alto riesgo (modelo
+    caro + revision automatica) y un falso negativo deja pasar sin doble-check
+    algo destructivo. Por eso se reporta precision y recall del riesgo aparte de
+    la exactitud del nivel. Sin `rankear` el retrieval queda vacio: mide solo
+    las heuristicas del texto, igual en cualquier maquina."""
+    notes = notes or []
+    filas = []
+    for c in casos:
+        if not c.get("q") or c.get("nivel") not in NIVELES:
+            continue
+        fused = rankear(c["q"], notes) if rankear else []
+        tier, reason, _ = classify_task(c["q"], notes, fused)
+        nivel, _ = flow_for(tier, reason)
+        riesgo = "riesgo=true" in reason
+        filas.append({"q": c["q"], "trampa": c.get("trampa", ""), "tier": tier,
+                      "esperado": c["nivel"], "nivel": nivel,
+                      "riesgo_esperado": bool(c.get("riesgo")), "riesgo": riesgo})
+    vp = sum(f["riesgo"] and f["riesgo_esperado"] for f in filas)
+    fp = [f for f in filas if f["riesgo"] and not f["riesgo_esperado"]]
+    fn = [f for f in filas if f["riesgo_esperado"] and not f["riesgo"]]
+    confusion = {e: {p: 0 for p in NIVELES} for e in NIVELES}
+    for f in filas:
+        confusion[f["esperado"]][f["nivel"]] += 1
+    n = len(filas) or 1
+    por_trampa = {}
+    for f in filas:
+        t = por_trampa.setdefault(f["trampa"] or "-", {"n": 0, "ok": 0})
+        t["n"] += 1
+        t["ok"] += f["nivel"] == f["esperado"] and f["riesgo"] == f["riesgo_esperado"]
+    return {"n": len(filas),
+            "exactitud_nivel": sum(f["nivel"] == f["esperado"] for f in filas) / n,
+            "riesgo": {"precision": vp / ((vp + len(fp)) or 1),
+                       "recall": vp / ((vp + len(fn)) or 1),
+                       "falsos_positivos": len(fp), "falsos_negativos": len(fn)},
+            "confusion": confusion, "por_trampa": por_trampa,
+            "fp": fp, "fn": fn,
+            "errores_nivel": [f for f in filas if f["nivel"] != f["esperado"]]}
 
 
 def generar_consultas(notes: list, n: int = 40, semilla: int = 7) -> list:

@@ -422,6 +422,7 @@ checkout. `--help` on any of them lists its options.
 |---|---|
 | `eval` | Retrieval quality: hit@1, recall@k and MRR |
 | `eval --tareas` | Whether memory helps, with and without it, on a fictional corpus |
+| `eval --router` | Router quality: level accuracy and risk precision/recall on labelled tasks |
 
 | Install and upkeep | For what |
 |---|---|
@@ -579,6 +580,23 @@ soou eval --detalle      # hit@1, recall@5 and MRR, split by query type
 A fixed set over `tests/fixtures/` guards a quality floor in CI, with lexical
 queries and paraphrases kept apart, since paraphrases are what keyword search
 struggles with.
+
+### Is the router right? (`eval --router`)
+
+```bash
+soou eval --router --detalle   # text heuristics only, same on every machine
+soou eval --router --real      # with your brain's retrieval
+```
+
+The router is heuristic, so it is measured: labelled tasks in
+`tests/golden_router.json` (the set the rules are tuned on),
+`tests/golden_router_control.json` (written before tuning) and your own in
+`eval/router.json`. Risk gets its own precision and recall because its two errors
+cost differently: a false positive sends the task to the expensive model with an
+automatic review, a false negative lets something destructive through without a
+double check. Risk is judged by the verb that leads each clause and what it acts
+on, not by words anywhere in the text: "why did the deploy fail" is not risky,
+"empty the sessions table" is. Known limit: slang outside the verb lists.
 
 ### Does memory help? (`eval --tareas`)
 
