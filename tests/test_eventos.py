@@ -128,6 +128,22 @@ class AvisoTests(_Base):
         self.assertTrue(any("2222" in l and "review" in l for l in lineas))
         self.assertFalse(any("2222" in l for l in visor.lineas_aviso()))
 
+    def test_un_run_con_fallos_no_se_anuncia_como_listo(self):
+        """Antes terminaba en 'ok': la consola avisaba, pero el bus, la barra y
+        el aviso del CLI lo daban por listo aunque rompiera los tests."""
+        from soou_core import harness
+        self.assertEqual(harness._estado_final("fallo", None), "con_fallos")
+        self.assertEqual(harness._estado_final("funcional", {"veredicto": "rechazar"}),
+                         "con_fallos")
+        self.assertEqual(harness._estado_final("funcional", {"veredicto": "aprobar"}), "ok")
+        eventos.emitir("run-f-5656", "run_inicio", tarea="x", nivel="complex")
+        eventos.emitir("run-f-5656", "run_fin", estado="con_fallos", decision_pendiente=True)
+        self.assertEqual(eventos.resumen("run-f-5656")["estado"], "con_fallos")
+        self.assertIn("5656 [!] con fallos, espera tu decisión", visor.linea_barra())
+        aviso = [l for l in visor.lineas_aviso() if "5656" in l]
+        self.assertTrue(aviso and "[!]" in aviso[0] and "con fallos" in aviso[0], aviso)
+        self.assertNotIn("[listo]", aviso[0])
+
     def test_la_barra_de_estado_dice_que_se_orquesta(self):
         self.assertEqual(visor.linea_barra(), "soou · sin runs en curso")
         eventos.emitir("run-p-1212", "run_inicio", tarea="x", nivel="complex")

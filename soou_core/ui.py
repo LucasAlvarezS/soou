@@ -385,7 +385,8 @@ class BrainUIApi:
                 continue
             if s["decision"] and s["fin"] and dt.datetime.fromisoformat(s["fin"]) < limite:
                 continue
-            if s["estado"] in ("fallo", "sin_cambios", "ok") and not s["decision_pendiente"] \
+            if s["estado"] in ("fallo", "sin_cambios", "ok", "con_fallos") \
+                    and not s["decision_pendiente"] \
                     and s["fin"] and dt.datetime.fromisoformat(s["fin"]) < limite:
                 continue
             pasos = s["pasos"] or []
@@ -397,7 +398,7 @@ class BrainUIApi:
             elif s["decision"]:
                 status = s["decision"]
             elif s["decision_pendiente"]:
-                status = "completo"
+                status = "con fallos" if s["estado"] == "con_fallos" else "completo"
             else:
                 status = s["estado"]
             salida = [l for e in eventos.leer(rid)[-40:] if e.get("tipo") == "salida"

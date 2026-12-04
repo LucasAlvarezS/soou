@@ -565,7 +565,10 @@ def lineas_aviso() -> list:
                    f"(soou watch {eventos.corto(s['run'])})")
     for s in eventos.por_avisar()[:3]:
         c = eventos.corto(s["run"])
-        if s["decision_pendiente"]:
+        if s["decision_pendiente"] and s["estado"] == "con_fallos":
+            out.append(f"soou · [!] run {c}: terminó con fallos (validación o revisión); "
+                       f"espera tu decisión -> soou review {c}")
+        elif s["decision_pendiente"]:
             out.append(f"soou · [listo] run {c}: espera tu decisión -> soou review {c}")
         elif s["estado"] in ("ok",):
             out.append(f"soou · [ok] run {c} terminó -> soou receipt {c}")

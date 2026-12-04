@@ -697,9 +697,9 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
             print(f"  revisar  : soou review {corto}   (aceptar: --accept · descartar: --discard)")
             print(f"  aceptar  : git -C \"{root}\" merge {branch} && git -C \"{root}\" worktree remove \"{wt_path}\"")
             print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && git -C \"{root}\" branch -D {branch}")
-            eventos.emitir(run_id, "run_fin", estado="ok", decision_pendiente=True,
-                           veredicto=veredicto, revision=rev["veredicto"] if rev else None,
-                           **rama)
+            eventos.emitir(run_id, "run_fin", estado=_estado_final(veredicto, rev),
+                           decision_pendiente=True, veredicto=veredicto,
+                           revision=rev["veredicto"] if rev else None, **rama)
         else:
             print("\n[plan] las subtareas no dejaron cambios que commitear (nada que mergear).")
             print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && git -C \"{root}\" branch -D {branch}")
@@ -738,6 +738,15 @@ def cmd_run(args):
         finally:
             agentes.matar_todos()
             eventos.cerrar_abiertos("interrumpido", "el proceso terminó sin cerrar el run")
+
+
+def _estado_final(veredicto, rev) -> str:
+    """'con_fallos' si la validacion fallo o la revision rechazo; si no, 'ok'.
+    Antes era siempre 'ok': la consola avisaba, pero el bus, la barra y la UI
+    daban por listo un run que rompia los tests."""
+    if veredicto == "fallo" or (rev and rev.get("veredicto") == "rechazar"):
+        return "con_fallos"
+    return "ok"
 
 
 def _avisar_a_medias():
@@ -965,7 +974,8 @@ def _cmd_run(args):
     print(f"  revisar  : soou review {eventos.corto(run_id)}   (aceptar: --accept · descartar: --discard)")
     print(f"  aceptar  : git -C \"{root}\" merge {branch} && git -C \"{root}\" worktree remove \"{wt_path}\"")
     print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && git -C \"{root}\" branch -D {branch}")
-    eventos.emitir(run_id, "run_fin", estado="ok", decision_pendiente=True, veredicto=veredicto,
+    eventos.emitir(run_id, "run_fin", estado=_estado_final(veredicto, rev),
+                   decision_pendiente=True, veredicto=veredicto,
                    revision=rev["veredicto"] if rev else None,
                    rama=branch, wt=wt_path, root=root)
 

@@ -978,7 +978,7 @@ async function renderRuns(){
   $("runs").innerHTML = currentRuns.map((o,runIndex) => {
     const total = Math.max(0, Number(o.total)||0), done = Math.max(0, Math.min(Number(o.done)||0,total));
     const pct = total ? Math.round(done/total*100) : 0;
-    const statusClass = o.status === "en curso" ? "running" : o.status === "cortado" ? "cut" : (o.status === "completo" || o.status === "aceptado") ? "complete" : "active";
+    const statusClass = o.status === "en curso" ? "running" : (o.status === "cortado" || o.status === "con fallos") ? "cut" : (o.status === "completo" || o.status === "aceptado") ? "complete" : "active";
     const meta = [o.corto ? `run ${o.corto}` : "", o.origen, o.transcurrido, o.uso].filter(Boolean);
     const live = (o.fase || (o.contexto && o.contexto.length) || (o.salida && o.salida.length))
       ? `<div class="run-live-block">`

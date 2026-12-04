@@ -32,7 +32,8 @@ def linea() -> str:
         s = eventos.resumen(rid)
         if s["decision_pendiente"]:
             c = eventos.corto(rid)
-            return f"soou · run {c} espera tu decisión -> soou review {c}"
+            fallos = " [!] con fallos," if s["estado"] == "con_fallos" else ""
+            return f"soou · run {c}{fallos} espera tu decisión -> soou review {c}"
     return "soou · sin runs en curso"
 
 
