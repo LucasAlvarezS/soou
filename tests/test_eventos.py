@@ -421,9 +421,9 @@ class CorreccionTests(RevisionTests):
                 patch.object(config, "_budget_reserve", return_value=True), \
                 patch.object(config, "_model_for", return_value=None), \
                 patch.object(config, "_reasoning_for", return_value=None), \
-                patch.object(harness, "_run_validators", return_value=[("unittest", True, "OK")]), \
+                patch.object(harness.validacion, "_run_validators", return_value=[("unittest", True, "OK")]), \
                 contextlib.redirect_stdout(io.StringIO()):
-            r = harness.revisar_y_corregir(rid, cfg)
+            r = harness.revision.revisar_y_corregir(rid, cfg)
         self.assertEqual(r["veredicto"], "aprobar")
         self.assertEqual(Revisor.rondas, 2)
         self.assertIn("falta el corregido", Escritor.prompts[0])
@@ -449,16 +449,16 @@ class CorreccionTests(RevisionTests):
                 patch.object(config, "_model_for", return_value=None), \
                 patch.object(config, "_reasoning_for", return_value=None), \
                 contextlib.redirect_stdout(io.StringIO()):
-            r = harness.revisar_y_corregir(rid, {})
+            r = harness.revision.revisar_y_corregir(rid, {})
         self.assertEqual(r["veredicto"], "aprobar_con_observaciones")
         self.assertFalse(any(e["tipo"] == "correccion" for e in eventos.leer(rid)))
 
     def test_la_revision_automatica_solo_en_los_niveles_configurados(self):
         _, _, rid = self._repo_con_rama()          # nivel "contextual"
-        with patch.object(harness, "revisar_y_corregir", return_value=None) as rev:
-            harness._revision_automatica(rid, {})
+        with patch.object(harness.revision, "revisar_y_corregir", return_value=None) as rev:
+            harness.revision._revision_automatica(rid, {})
             rev.assert_not_called()
-            harness._revision_automatica(rid, {"revision_automatica": ["contextual"]})
+            harness.revision._revision_automatica(rid, {"revision_automatica": ["contextual"]})
             rev.assert_called_once()
 
 

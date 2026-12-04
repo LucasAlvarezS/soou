@@ -34,7 +34,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from soou_core import (config, contexto, contrato, ejecutor, harness, indice, registro, rutas,
-                       sesiones, texto, vigencia)
+                       sesiones, texto, validacion, vigencia)
 from soou_core import agentes as agentes_mod
 
 CORPUS = rutas.CODE_DIR / "tests" / "fixtures" / "corpus"
@@ -236,7 +236,7 @@ def _prueba(ws: Path, corpus: Path, tarea: dict) -> tuple:
     try:
         r = subprocess.run([sys.executable, "-m", "unittest", "-q", destino.stem], cwd=ws,
                            capture_output=True, text=True, timeout=120,
-                           env=harness._entorno_validador())
+                           env=validacion._entorno_validador())
         return r.returncode == 0, (r.stderr or r.stdout)[-300:]
     except subprocess.TimeoutExpired:
         return False, "la prueba oculta excedio 120 s"

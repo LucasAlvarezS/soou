@@ -245,6 +245,24 @@ class CapasTests(unittest.TestCase):
                     nombres |= {a.name.split(".")[-1] for a in nodo.names}
             self.assertFalse(nombres & superior, f"{mod} importa {nombres & superior}")
 
+    def test_las_piezas_del_harness_no_importan_al_orquestador(self):
+        """harness.py coordina; espacio, planner, validacion y revision hacen cada
+        parte. Una pieza que importe al orquestador (o a una pieza de arriba)
+        vuelve a mezclar lo que se separo."""
+        prohibidos = {"espacio": {"harness", "planner", "validacion", "revision", "visor"},
+                      "planner": {"harness", "espacio", "validacion", "revision", "visor"},
+                      "validacion": {"harness", "planner", "revision", "visor"},
+                      "revision": {"harness", "planner"}}
+        for mod, malos in prohibidos.items():
+            arbol = ast.parse((RAIZ / "soou_core" / f"{mod}.py").read_text(encoding="utf-8"))
+            nombres = set()
+            for nodo in ast.walk(arbol):
+                if isinstance(nodo, ast.ImportFrom):
+                    nombres |= {a.name for a in nodo.names} | {(nodo.module or "").split(".")[-1]}
+                elif isinstance(nodo, ast.Import):
+                    nombres |= {a.name.split(".")[-1] for a in nodo.names}
+            self.assertFalse(nombres & malos, f"{mod} importa {nombres & malos}")
+
 
 if __name__ == "__main__":
     unittest.main()

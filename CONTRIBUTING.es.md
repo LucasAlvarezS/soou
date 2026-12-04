@@ -104,7 +104,11 @@ abajo, y eso es lo que mantiene las importaciones sin ciclos.
 | | `compactar.py` | `compact`: archivado, rotación de logs, limpieza de enlaces |
 | | `eventos.py` | El bus de eventos de los runs (`runs/eventos/<run>.jsonl`), el registro de consultas (`runs/consultas.jsonl`) y `log.md` |
 | arriba | `ejecutor.py` | El ejecutor único: candidatos, un intento (presupuesto, checkpoint, verificación, traza), fallback, `soou trace` |
-| | `harness.py` | La orquestación sobre el ejecutor: worktrees, validadores, planes, `run` |
+| | `espacio.py` | El espacio de trabajo de un run: el git worktree aparte, su rama `soou/<run_id>`, los puntos de control y el estado reanudable del plan |
+| | `planner.py` | Descompone una tarea en 1 a 5 pasos que cambian algo; el contexto del cerebro se lo da quien lo llama |
+| | `validacion.py` | Detecta y corre los validadores del repo, da el veredicto y el bucle de reparación con el autor |
+| | `revision.py` | La revisión con niveles al final de un run y una ronda de corrección de los bloqueantes |
+| | `harness.py` | El orquestador: el ciclo de vida de un run (`run`), coordinando los cuatro módulos de arriba; ninguno lo importa |
 | | `visor.py` | Lo que el usuario ve del harness: vista en vivo, `watch`, `receipt`, `review`, `consultas`, el aviso del hook |
 | | `conformidad.py` | `agents --conformance`: prueba un agente a través del ejecutor |
 | | `evaluacion.py` | `eval --tareas`: el valor de la memoria sobre el corpus inventado, con y sin ella |

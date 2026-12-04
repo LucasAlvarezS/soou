@@ -215,7 +215,7 @@ class CoreTests(unittest.TestCase):
             state_path.write_text(json.dumps({"done": 1}), encoding="utf-8")
             completed = Mock(returncode=0, stdout="", stderr="")
             cfg = {"routing": {"direct": ["codex"]}}
-            with patch.object(soou.harness, "_make_worktree") as make_worktree, \
+            with patch.object(soou.harness.espacio, "_make_worktree") as make_worktree, \
                     patch.object(soou.sesiones, "_runs_dir", return_value=Path(tmp_dir) / "runs"), \
                     patch.object(soou.config, "_budget_reserve", return_value=True), \
                     patch.object(soou.config, "_budget_consume"), \
@@ -225,7 +225,7 @@ class CoreTests(unittest.TestCase):
                     patch.object(soou.registro, "build_adapters", return_value=[agent]), \
                     patch.object(soou.config, "_model_for", return_value=None), \
                     patch.object(soou.harness, "_brain_context", return_value=""), \
-                    patch.object(soou.harness, "_run_validators", return_value=[]), \
+                    patch.object(soou.harness.validacion, "_run_validators", return_value=[]), \
                     patch.object(soou.subprocess, "run", return_value=completed):
                 soou._run_plan_execute(
                     "plan", subs, [], cfg, 0,
@@ -242,16 +242,16 @@ class CoreTests(unittest.TestCase):
         agente_que_no_debe_correr.available.return_value = True
         agente_que_no_debe_correr.can_write = True
         with tempfile.TemporaryDirectory() as tmp_dir:
-            with patch.object(soou.harness, "_git_root", return_value="repo"), \
+            with patch.object(soou.harness.espacio, "_git_root", return_value="repo"), \
                     patch.object(
-                        soou.harness, "_make_worktree",
+                        soou.harness.espacio, "_make_worktree",
                         return_value=(tmp_dir, "soou/run-test", None)), \
                     patch.object(soou.config, "_budget_reserve", return_value=False), \
                     patch.object(soou.sesiones, "_runs_dir", return_value=Path(tmp_dir) / "runs"), \
                     patch.object(soou.registro, "build_adapters",
                                  return_value=[agente_que_no_debe_correr]), \
                     patch.object(soou.config, "_budget_left_str", return_value="0"), \
-                    patch.object(soou.harness, "_run_validators", return_value=[]):
+                    patch.object(soou.harness.validacion, "_run_validators", return_value=[]):
                 soou._run_plan_execute(
                     "plan original", ["una", "dos"], [], {"routing": {}}, 0)
 

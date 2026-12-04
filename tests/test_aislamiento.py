@@ -103,15 +103,15 @@ class PlannerTests(unittest.TestCase):
     ]
 
     def test_quita_los_pasos_de_solo_leer_o_verificar(self):
-        self.assertEqual(harness._solo_pasos_que_cambian(self.PASOS_REALES),
+        self.assertEqual(harness.planner._solo_pasos_que_cambian(self.PASOS_REALES),
                          self.PASOS_REALES[1:4])
 
     def test_conserva_un_paso_que_lee_y_tambien_cambia(self):
         paso = "Revisar el modulo de pagos y corregir el redondeo"
-        self.assertEqual(harness._solo_pasos_que_cambian([paso]), [paso])
+        self.assertEqual(harness.planner._solo_pasos_que_cambian([paso]), [paso])
 
     def test_el_prompt_permite_un_solo_paso_y_prohibe_leer_y_verificar(self):
-        p = harness.PROMPT_PLAN.format(tarea="x")
+        p = harness.planner.PROMPT_PLAN.format(tarea="x")
         self.assertIn("UN solo paso", p)
         self.assertIn("solo leer", p)
         self.assertIn("validadores", p)
@@ -144,7 +144,7 @@ class ValidadoresTests(unittest.TestCase):
             (Path(tmp) / "calc.py").write_text("def suma(a, b):\n    return a + b\n")
             (Path(tmp) / "test_calc.py").write_text("import unittest\n")
             with patch.dict("sys.modules", {"pytest": None}):
-                v = {n: argv for n, argv, _ in harness._detectar_validadores(tmp)}
+                v = {n: argv for n, argv, _ in harness.validacion._detectar_validadores(tmp)}
         self.assertIn("unittest", v)
         self.assertEqual(v["unittest"][v["unittest"].index("-s") + 1], ".")
 

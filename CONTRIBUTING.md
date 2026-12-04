@@ -103,7 +103,11 @@ which is what keeps the imports free of cycles.
 | | `compactar.py` | `compact`: archiving, log rotation, link cleanup |
 | | `eventos.py` | The run event bus (`runs/eventos/<run>.jsonl`), the query log (`runs/consultas.jsonl`) and `log.md` |
 | top | `ejecutor.py` | The single executor: candidates, one attempt (budget, checkpoint, verification, trace), fallback, `soou trace` |
-| | `harness.py` | Orchestration on top of the executor: worktrees, validators, plans, `run` |
+| | `espacio.py` | A run's workspace: the separate git worktree, its `soou/<run_id>` branch, checkpoints, resumable plan state |
+| | `planner.py` | Splits a task into 1-5 steps that change something; gets the brain context from its caller |
+| | `validacion.py` | Detects and runs the repo's validators, gives the verdict, and the repair loop back to the author |
+| | `revision.py` | The levelled review at the end of a run and one round fixing blocking findings |
+| | `harness.py` | The orchestrator: a run's lifecycle (`run`), coordinating the four modules above; none of them imports it |
 | | `visor.py` | What the user sees of the harness: live view, `watch`, `receipt`, `review`, `consultas`, the hook notice |
 | | `conformidad.py` | `agents --conformance`: checks an agent through the executor |
 | | `evaluacion.py` | `eval --tareas`: the value of memory over the fictional corpus, with and without it |

@@ -342,7 +342,7 @@ class ValidadoresTests(unittest.TestCase):
         (self.d / "tests" / "test_rojo.py").write_text(
             "import unittest\nclass T(unittest.TestCase):\n"
             "    def test_x(self):\n        self.assertEqual(1, 2)\n", encoding="utf-8")
-        with patch.object(soou.harness, "_detectar_validadores", return_value=[
+        with patch.object(soou.harness.validacion, "_detectar_validadores", return_value=[
                 ("unittest", [sys.executable, "-m", "unittest", "discover", "-s", "tests"], "")]):
             checks = {n: ok for n, ok, _ in soou._run_validators(str(self.d))}
         self.assertFalse(checks["unittest"])
@@ -420,7 +420,7 @@ class ResultadoUtilTests(Entorno):
              patch.object(soou.registro, "build_adapters", return_value=[Inutil(), Util()]), \
              patch.object(soou.indice, "rank_notes", return_value=([], "tfidf")), \
              patch.object(soou.harness, "_brain_context", return_value=""), \
-             patch.object(soou.harness, "_run_validators", return_value=[]):
+             patch.object(soou.harness.validacion, "_run_validators", return_value=[]):
             wt, branch, _ = soou._make_worktree(str(repo))
             soou._run_plan_execute("tarea", ["haz algo"], [], {"routing": {}}, 0,
                                    wt=(str(repo), wt, branch))

@@ -493,10 +493,10 @@ def cmd_review(args):
     _p(d or "(sin rama o sin cambios)")
     if getattr(args, "ai", False) or getattr(args, "fix", False):
         _p("\n== revisión de otro agente ==")
-        from soou_core import harness        # capa alta hermana: solo para corregir
+        from soou_core import revision       # capa alta hermana: solo para corregir
         with eventos.observar(VistaEnVivo()):
             if getattr(args, "fix", False):
-                r = harness.revisar_y_corregir(rid)
+                r = revision.revisar_y_corregir(rid)
             else:
                 r = revisar_con_ia(rid, ronda=_ronda_siguiente(rid))
         _p(texto_revision(r))

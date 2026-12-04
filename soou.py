@@ -103,22 +103,27 @@ from soou_core.ejecutor import (  # noqa: E402,F401  (re-export)
     cmd_persona,
     cmd_sync,
 )
+from soou_core import espacio, planner, revision, validacion  # noqa: E402,F401
 from soou_core.harness import (  # noqa: E402,F401  (re-export)
-    VALIDATOR_TIMEOUT,
     _brain_context,
     _capture_run,
-    _checkpoint,
-    _detectar_validadores,
-    _entorno_validador,
-    _git_root,
     _launch_plan_detached,
-    _make_worktree,
-    _parse_json_list,
     _plan_task,
     _run_plan_execute,
-    _run_validators,
-    _write_plan_state,
     cmd_run,
+)
+from soou_core.espacio import (  # noqa: E402,F401  (re-export)
+    _checkpoint,
+    _git_root,
+    _make_worktree,
+    _write_plan_state,
+)
+from soou_core.planner import _parse_json_list  # noqa: E402,F401  (re-export)
+from soou_core.validacion import (  # noqa: E402,F401  (re-export)
+    VALIDATOR_TIMEOUT,
+    _detectar_validadores,
+    _entorno_validador,
+    _run_validators,
 )
 from soou_core import compactar  # noqa: E402
 from soou_core.compactar import (  # noqa: E402,F401  (re-export)

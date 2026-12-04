@@ -80,7 +80,7 @@ class ReparacionTests(unittest.TestCase):
                 patch.object(harness.router, "classify_task", return_value=("T1", "r", "s")), \
                 patch.object(harness, "_brain_context", return_value=""), \
                 contextlib.redirect_stdout(io.StringIO()):
-            wt, branch, _ = harness._make_worktree(str(self.repo))
+            wt, branch, _ = harness.espacio._make_worktree(str(self.repo))
             harness._run_plan_execute("agrega resta con su test", ["Agregar resta y su test"],
                                       [], cfg, 0, wt=(str(self.repo), wt, branch),
                                       run_id="run-rep-0001")
