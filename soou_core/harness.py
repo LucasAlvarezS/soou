@@ -117,17 +117,32 @@ def _git_root(path="."):
         return None
 
 
-def _make_worktree(root):
-    """Crea un git worktree en una rama nueva. Devuelve (path, branch, error)."""
-    branch = "soou/run-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+def _make_worktree(root, run_id=None):
+    """Crea un git worktree en una rama nueva. Devuelve (path, branch, error).
+
+    La rama sale del id del run (fecha + sufijo aleatorio), no de la hora sola:
+    con la hora al segundo, dos runs del mismo repo lanzados en el mismo segundo
+    (CLI + MCP, o dos llamadas MCP) chocaban en `git worktree add -b`. Si aun asi
+    la rama o la carpeta ya existen, se reintenta con otro sufijo."""
+    import secrets
     base = sesiones._runs_dir()
     base.mkdir(parents=True, exist_ok=True)
-    wt = base / (Path(root).name + "--" + branch.replace("/", "-"))
-    r = subprocess.run(["git", "-C", root, "worktree", "add", "-b", branch, str(wt)],
-                       capture_output=True, text=True, timeout=30)
-    if r.returncode != 0:
-        return None, None, r.stderr.strip()
-    return str(wt), branch, None
+    rid = run_id if run_id and str(run_id).startswith("run-") else ejecutor.nuevo_run_id()
+    err = ""
+    for intento in range(3):
+        branch = "soou/" + (rid if intento == 0 else f"{rid}-{secrets.token_hex(2)}")
+        wt = base / (Path(root).name + "--" + branch.replace("/", "-"))
+        if wt.exists():
+            err = f"ya existe {wt.name}"
+            continue
+        r = subprocess.run(["git", "-C", root, "worktree", "add", "-b", branch, str(wt)],
+                           capture_output=True, text=True, timeout=30)
+        if r.returncode == 0:
+            return str(wt), branch, None
+        err = r.stderr.strip()
+        if "already exists" not in err:
+            break
+    return None, None, err
 
 
 def _run_validators(cwd, base=None, detalle: dict | None = None):
@@ -528,7 +543,7 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
             print("[plan] el cwd no es repo git; aborto.")
             eventos.emitir(run_id, "run_fin", estado="fallo", motivo="el cwd no es repo git")
             return
-        wt_path, branch, err = _make_worktree(root)
+        wt_path, branch, err = _make_worktree(root, run_id)
         if not wt_path:
             print(f"[plan] no se pudo crear worktree ({err}); aborto.")
             eventos.emitir(run_id, "run_fin", estado="fallo", motivo="no se pudo crear worktree")
@@ -857,7 +872,7 @@ def _cmd_run(args):
             print("[aviso] el cwd no es repo git; sin worktree aparte -> aborto la escritura.")
             eventos.emitir(run_id, "run_fin", estado="fallo", motivo="el cwd no es repo git")
             return
-        wt_path, branch, err = _make_worktree(root)
+        wt_path, branch, err = _make_worktree(root, run_id)
         if not wt_path:
             print(f"[aviso] no se pudo crear worktree ({err}); aborto por seguridad.")
             eventos.emitir(run_id, "run_fin", estado="fallo", motivo="no se pudo crear worktree")

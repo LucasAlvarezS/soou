@@ -251,6 +251,33 @@ class RunsTests(Entorno):
         self.assertEqual(Path(wt).parent, soou.rutas.ROOT / "runs")
         self.assertEqual(list(repo.parent.iterdir()), [repo], "nada suelto en el Escritorio")
 
+    def test_dos_runs_en_el_mismo_segundo_no_chocan(self):
+        """La rama sale del id del run: dos runs del mismo repo lanzados en el
+        mismo segundo (CLI + MCP) antes chocaban en `git worktree add -b`."""
+        import concurrent.futures
+        import datetime as dt
+        repo = self._repo()
+        fijo = dt.datetime(2026, 12, 4, 10, 0, 0)
+
+        class Congelado(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fijo
+        with patch.object(soou.config, "load_config", return_value={}), \
+                patch.object(soou.ejecutor.dt, "datetime", Congelado):
+            ids = [soou.ejecutor.nuevo_run_id() for _ in range(2)]
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                res = list(pool.map(lambda rid: soou._make_worktree(str(repo), rid), ids))
+            # mismo id repetido (caso extremo): reintenta con otro sufijo
+            otro = soou._make_worktree(str(repo), ids[0])
+        for wt, branch, err in res + [otro]:
+            self.assertIsNone(err)
+            self.assertTrue(Path(wt).is_dir())
+        ramas = [b for _, b, _ in res + [otro]]
+        self.assertEqual(len(set(ramas)), 3)
+        self.assertEqual(ramas[:2], ["soou/" + i for i in ids])
+        self.assertTrue(all(b.startswith("soou/run-20261204-100000-") for b in ramas))
+
     def test_checkpoint_no_versiona_el_estado_del_plan(self):
         repo = self._repo()
         with patch.object(soou.config, "load_config", return_value={}):
