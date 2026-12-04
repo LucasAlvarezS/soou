@@ -194,6 +194,13 @@ sin comprobar llega marcado `[sin comprobar]`.
 
 Una decisión reemplazada no se borra: sale del contexto y su historia queda en
 la cadena `supersedes`. Basta con que una de las dos notas declare el reemplazo.
+Si la nota vieja coincide con una pregunta, entra en su lugar la vigente del
+final de la cadena, marcada `[vigente; reemplaza a ...]`, aunque no comparta
+palabras con la pregunta; `query` y `brain_query` hacen lo mismo y dejan la vieja
+al final. Dos vigentes que reemplazan a la misma llegan las dos marcadas
+`en conflicto`: ninguna gana en silencio. Dos decisiones con título casi igual y
+fechas distintas, sin cadena declarada, llegan marcadas `posible version
+anterior` / `mas reciente`: soou las señala y no decide cuál rige.
 `lint` avisa de cadenas rotas, de notas que siguen vigentes aunque otra las
 reemplaza y de dos vigentes que reemplazan a la misma. `pinned` sigue siendo
 solo protección contra sobrescritura.

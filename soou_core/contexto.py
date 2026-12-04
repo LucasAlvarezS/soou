@@ -36,15 +36,23 @@ class Pieza:
     puntaje: float | None = None
     proyecto: str | None = None
     texto: str = ""
+    aviso: str = ""         # vigencia: reemplazo, conflicto o posible otra version
+    fecha: str = ""
 
     @property
     def nombre(self) -> str:
         return self.nota["name"]
 
     @property
+    def cabecera(self) -> str:
+        """"[[x]] (fecha) [aviso] ": lo que va antes del texto en cada formato."""
+        return (f"[[{self.nombre}]]" + (f" ({self.fecha})" if self.fecha else "")
+                + (f" {self.aviso}" if self.aviso else ""))
+
+    @property
     def coste(self) -> int:
         """Caracteres que ocupa en el prompt: la linea entera, no solo el texto."""
-        return len(self.texto) + len(self.nombre) + 9      # "- [[x]] — " + salto
+        return len(self.texto) + len(self.cabecera) + 5      # "- " + " — " + salto
 
 
 @dataclass
@@ -230,6 +238,11 @@ def armar_paquete(tarea: str, notas: list | None = None, *, cwd=None,
     propios = {n["name"] for n in proys}
     tarea_clave = _clave(tarea)
     mapa_reemplazos = vigencia.reemplazos(visibles)
+    por_nombre = {n["name"]: n for n in visibles}
+    rivales = vigencia.rivales(visibles)
+    # candidatas a "otra version de la misma decision" sin cadena declarada
+    decisiones = [n for n in visibles if n["name"] not in mapa_reemplazos
+                  and str(n["meta"].get("type", "")).lower() in vigencia.TIPOS_DECISION]
     # repo git que soou no conoce: solo notas generales. Una nota de proyecto
     # entra solo si la tarea nombra ese proyecto. Tu home (no es repo) sigue abierto.
     paq.estricto = not proys and en_repo_git(cwd)
@@ -244,26 +257,32 @@ def armar_paquete(tarea: str, notas: list | None = None, *, cwd=None,
 
     vistos, pasaron = set(), set()
 
-    def considerar(n, razon, s):
-        """Aplica los filtros y el presupuesto; True si paso los filtros."""
+    def considerar(n, razon, s, aviso=""):
+        """Aplica los filtros y el presupuesto. Devuelve la nota que paso los
+        filtros (la vigente, si `n` fue reemplazada) o None."""
         nm = n["name"]
         if nm in vistos:
-            return nm in pasaron
+            return por_nombre.get(nm) if nm in pasaron else None
         vistos.add(nm)
         motivo = reemplazada(n, mapa_reemplazos)
         if motivo:
             paq.excluidas.append((nm, motivo))
-            return False
+            # la vieja coincidia con la tarea: entra la vigente en su lugar
+            nueva = vigencia.vigente_de(nm, mapa_reemplazos, por_nombre)
+            if nueva:
+                return considerar(por_nombre[nueva], f"vigente: reemplaza a [[{nm}]]", s,
+                                  f"[vigente; reemplaza a [[{nm}]]]")
+            return None
         if paq.estricto:
             if nm in ligadas and not nombrada(nm):
                 paq.excluidas.append((nm, f"de un proyecto ({ligadas[nm]}); este repo no es "
                                           "un proyecto registrado"))
-                return False
+                return None
             if razon.startswith("semilla") and \
                     _terminos_presentes(n, terminos_tarea) < min(MIN_TERMINOS_ESTRICTO,
                                                                   len(terminos_tarea)):
                 paq.excluidas.append((nm, "poco relacionada con la tarea (repo no registrado)"))
-                return False
+                return None
         suyos = pertenece.get(nm, set())
         ajeno = None
         if suyos and propios and not (suyos & propios):
@@ -271,19 +290,39 @@ def armar_paquete(tarea: str, notas: list | None = None, *, cwd=None,
             nombrado = any(_clave(p.replace("proj-", "")) in tarea_clave for p in suyos)
             if razon != "semilla #1 del ranking" and not nombrado:
                 paq.excluidas.append((nm, f"de otro proyecto ({ajeno})"))
-                return False
+                return None
             razon += f" · de otro proyecto ({ajeno}), incluida por relevancia"
         pasaron.add(nm)
+        # conflictos de vigencia: se avisan y entran las dos partes, para que
+        # ninguna version gane en silencio por ranking o por el tope de notas
+        avisos = [aviso] if aviso else []
+        conflicto = sorted(rivales.get(nm, ()))
+        for rival, viejo in conflicto:
+            avisos.append(f"[en conflicto con [[{rival}]]: las dos reemplazan a [[{viejo}]], "
+                          "sin resolver]")
+        otras = [o for o in decisiones if o is not n and vigencia.posible_version(n, o)]
+        mia = vigencia.fecha(n)
+        for o in otras:
+            if vigencia.fecha(o) > mia:
+                avisos.append(f"[posible version anterior de [[{o['name']}]] "
+                              f"({vigencia.fecha(o)}): verifica cual rige]")
+            else:
+                avisos.append(f"[posible version mas reciente que [[{o['name']}]] "
+                              f"({vigencia.fecha(o)})]")
+        pieza = Pieza(nota=n, razon=razon, puntaje=s, texto=_fragmento(n, recorte),
+                      proyecto=ajeno or (paq.proyecto if suyos & propios else None),
+                      aviso=" ".join(avisos), fecha=mia)
         if len(paq.piezas) >= max_piezas:
             paq.excluidas.append((nm, f"tope de {max_piezas} notas"))
-            return True
-        texto = _fragmento(n, recorte)
-        if paq.usados + len(texto) + len(nm) + 9 > presupuesto:
+        elif paq.usados + pieza.coste > presupuesto:
             paq.excluidas.append((nm, f"presupuesto ({presupuesto} caracteres)"))
-            return True
-        paq.piezas.append(Pieza(nota=n, razon=razon, puntaje=s, texto=texto,
-                                proyecto=ajeno or (paq.proyecto if suyos & propios else None)))
-        return True
+        else:
+            paq.piezas.append(pieza)
+        for rival, _ in conflicto:
+            considerar(por_nombre[rival], f"en conflicto con [[{nm}]]", None)
+        for o in otras:
+            considerar(o, f"posible otra version de [[{nm}]]", None)
+        return n
 
     if proys and resumen_proyecto:
         considerar(proys[0], "resumen del proyecto", None)
@@ -304,10 +343,9 @@ def armar_paquete(tarea: str, notas: list | None = None, *, cwd=None,
     semillas = ranking[:2] if entidad else ranking[:3]
     # solo las semillas que pasan los filtros abren vecinos: una excluida (de
     # otro proyecto, reemplazada) no trae notas por la puerta de atras
-    validas = [n for i, (s, n) in enumerate(semillas, 1)
-               if considerar(n, f"semilla #{i} del ranking", s)]
+    validas = [v for v in (considerar(n, f"semilla #{i} del ranking", s)
+                           for i, (s, n) in enumerate(semillas, 1)) if v]
     if vecinos and not entidad:
-        por_nombre = {n["name"]: n for n in visibles}
         puntaje = {n["name"]: s for s, n in ranking}
         cands, ya = [], set(vistos)
         for n in validas:
@@ -327,7 +365,7 @@ def armar_paquete(tarea: str, notas: list | None = None, *, cwd=None,
 
 def como_prompt(paq: Paquete) -> str:
     """Bloque para el prompt de un agente (run, plan)."""
-    return "\n".join(f"- [[{p.nombre}]] — {p.texto}" for p in paq.piezas)
+    return "\n".join(f"- {p.cabecera} — {p.texto}" for p in paq.piezas)
 
 
 def como_hook(paq: Paquete) -> list:
@@ -335,7 +373,7 @@ def como_hook(paq: Paquete) -> list:
     lineas = [f"soou · Del cerebro ({paq.modo} · {paq.backend}+bm25/rrf):"]
     for p in paq.piezas:
         frag = re.sub(r"\s+", " ", re.sub(r"[#>*`\[\]()-]", " ", p.texto)).strip()[:130]
-        lineas.append(f"  · [[{p.nombre}]] — {frag}")
+        lineas.append(f"  · {p.cabecera} — {frag}")
     return lineas
 
 

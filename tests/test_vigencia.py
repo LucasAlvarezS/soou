@@ -263,5 +263,86 @@ class EscrituraYLintTests(_Datos):
         self.assertIn("v2: cadena rota: supersedes -> [[v1]] no existe", texto)
 
 
+class VersionesContradictoriasTests(unittest.TestCase):
+    """Prueba de memoria: decisiones viejas con versiones contradictorias. Antes
+    la vigente no llegaba si no repetia las palabras de la pregunta, una
+    contradiccion sin declarar llegaba sin senal y, con dos reemplazos, el
+    ranking elegia uno en silencio."""
+
+    def paquete(self, tarea, notas, **kw):
+        with patch.object(config, "load_config", return_value={"private_paths": []}):
+            return contexto.armar_paquete(tarea, notas, **kw)
+
+    def test_entra_la_vigente_aunque_no_repita_las_palabras(self):
+        notas = [_n("bd-2025", "Base de datos de Atlas: la base de datos es MySQL, base de "
+                    "datos principal.", updated="2025-03-01"),
+                 _n("bd-2026", "Desde junio Atlas corre sobre Postgres 16.",
+                    supersedes="bd-2025", updated="2026-06-01")]
+        paq = self.paquete("qué base de datos usa Atlas", notas)
+        piezas = {p.nombre: p for p in paq.piezas}
+        self.assertNotIn("bd-2025", piezas)
+        self.assertIn("bd-2026", piezas)
+        self.assertIn("reemplaza a [[bd-2025]]", piezas["bd-2026"].aviso)
+        self.assertIn("(2026-06-01)", contexto.como_prompt(paq))
+
+    def test_una_cadena_lleva_a_la_ultima_version(self):
+        notas = [_n("auth-v1", "Autenticacion de Atlas con cookies.", superseded_by="auth-v2"),
+                 _n("auth-v2", "Autenticacion de Atlas con JWT.", superseded_by="auth-v3"),
+                 _n("auth-v3", "Login con OIDC.")]
+        self.assertEqual(vigencia.vigente_de("auth-v1", vigencia.reemplazos(notas),
+                                             {n["name"] for n in notas}), "auth-v3")
+        paq = self.paquete("autenticacion de Atlas con cookies", notas)
+        self.assertEqual([p.nombre for p in paq.piezas], ["auth-v3"])
+
+    def test_un_ciclo_no_tiene_vigente(self):
+        mapa = {"a": "b", "b": "a"}
+        self.assertIsNone(vigencia.vigente_de("a", mapa, {"a", "b"}))
+
+    def test_dos_reemplazos_de_la_misma_entran_los_dos_marcados(self):
+        notas = [_n("deploy-vm", "Despliegue de Atlas en una VM."),
+                 _n("deploy-k8s", "Despliegue de Atlas en Kubernetes.", supersedes="deploy-vm"),
+                 _n("deploy-ecs", "Despliegue de Atlas en ECS.", supersedes="deploy-vm")]
+        paq = self.paquete("despliegue de Atlas en Kubernetes", notas)
+        piezas = {p.nombre: p for p in paq.piezas}
+        self.assertEqual(set(piezas), {"deploy-k8s", "deploy-ecs"})
+        self.assertIn("en conflicto con [[deploy-ecs]]", piezas["deploy-k8s"].aviso)
+        self.assertIn("sin resolver", piezas["deploy-ecs"].aviso)
+
+    def test_contradiccion_sin_declarar_se_marca_sin_decidir(self):
+        notas = [_n("cola-2025", "# Cola de mensajes de Atlas\nAtlas usa RabbitMQ.",
+                    updated="2025-02-01"),
+                 _n("cola-2026", "# Cola de Atlas\nAtlas usa Redis Streams.",
+                    updated="2026-05-01")]
+        paq = self.paquete("qué cola de mensajes usa Atlas", notas)
+        piezas = {p.nombre: p for p in paq.piezas}
+        self.assertEqual(set(piezas), {"cola-2025", "cola-2026"})
+        self.assertIn("posible version anterior de [[cola-2026]]", piezas["cola-2025"].aviso)
+        self.assertIn("verifica cual rige", piezas["cola-2025"].aviso)
+        self.assertIn("mas reciente", piezas["cola-2026"].aviso)
+        hook = "\n".join(contexto.como_hook(paq))
+        self.assertIn("[posible version anterior de [[cola-2026]] (2026-05-01)", hook)
+
+    def test_posible_version_es_acotada(self):
+        a = _n("cola-2025", "# Cola de Atlas", updated="2025-02-01")
+        self.assertTrue(vigencia.posible_version(a, _n("cola-2026", "# Cola de Atlas",
+                                                       updated="2026-01-01")))
+        self.assertFalse(vigencia.posible_version(a, _n("bd-2026", "# Base de datos de Atlas",
+                                                        updated="2026-01-01")))
+        self.assertFalse(vigencia.posible_version(a, _n("cola-2025b", "# Cola de Atlas",
+                                                        updated="2025-02-01")))
+        self.assertFalse(vigencia.posible_version(a, _n("cola-2026", "# Cola de Atlas",
+                                                        tipo="session", updated="2026-01-01")))
+        self.assertFalse(vigencia.posible_version(a, _n("cola-x", "# Cola de Atlas")))
+
+    def test_query_pone_la_vigente_en_lugar_de_la_vieja(self):
+        vieja = _n("bd-2025", "MySQL", updated="2025-03-01")
+        nueva = _n("bd-2026", "Postgres", supersedes="bd-2025", updated="2026-06-01")
+        otra = _n("cola", "RabbitMQ")
+        filas = indice.con_vigencia([(0.9, vieja), (0.5, otra)], [vieja, nueva, otra])
+        self.assertEqual([n["name"] for _, n, _ in filas], ["bd-2026", "cola", "bd-2025"])
+        self.assertIn("vigente; reemplaza a bd-2025", filas[0][2])
+        self.assertIn("REEMPLAZADA: rige bd-2026", filas[2][2])
+
+
 if __name__ == "__main__":
     unittest.main()

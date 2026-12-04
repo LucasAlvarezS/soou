@@ -192,12 +192,14 @@ def _links_resumidos(note):
     return ", ".join(visibles) + (f"  (+{resto} enlace(s) mas)" if resto else "")
 
 
-def _fmt(note, score=None):
+def _fmt(note, score=None, marca=""):
     body = " ".join(note["body"].split())[:240]
     ls = _links_resumidos(note)
     head = f"[{note['area']}] {note['name']}"
     if score is not None:
         head += f"  (rrf {score:.4f})"
+    if marca:
+        head += f"  {marca}"
     tail = f"\n    -> {ls}" if ls else ""
     return f"{head}\n    {body}{tail}"
 
@@ -223,9 +225,10 @@ def tool_query(args):
         return "Sin coincidencias."
     limit = _clamp_limit(args.get("limit"))
     out = [f"(BM25 + {backend} - RRF - {len(fused)} coincidencias)"]
-    for score, n in fused[:limit]:
-        out.append(_fmt(n, score))
-    brain.eventos.consulta("mcp", q, [n["name"] for _, n in fused[:limit]])
+    filas = brain.indice.con_vigencia(fused, notes)[:limit]
+    for score, n, marca in filas:
+        out.append(_fmt(n, score, marca))
+    brain.eventos.consulta("mcp", q, [n["name"] for _, n, _ in filas])
     return "\n\n".join(out)
 
 

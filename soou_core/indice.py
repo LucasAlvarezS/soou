@@ -102,6 +102,45 @@ def _db():
     return con
 
 
+def con_vigencia(fused: list, notas: list) -> list:
+    """[(puntaje, nota, marca)] para mostrar un ranking: las vigentes primero y
+    las reemplazadas al final, marcadas con la que rige. Antes `soou query` y
+    brain_query ponian primero la decision vieja, sin marca, porque repetia
+    mas palabras de la pregunta que la nueva."""
+    mapa = vigencia.reemplazos(notas)
+    por_nombre = {n["name"]: n for n in notas}
+    rivales = vigencia.rivales(notas)
+
+    def marca(n, extra=""):
+        partes = [vigencia.fecha(n)] if vigencia.fecha(n) else []
+        if extra:
+            partes.append(extra)
+        motivo = vigencia.motivo(n["name"], mapa)
+        if motivo:
+            rige = vigencia.vigente_de(n["name"], mapa, por_nombre)
+            partes.append(motivo.upper() if not rige else f"REEMPLAZADA: rige {rige}")
+        for rival, viejo in sorted(rivales.get(n["name"], ())):
+            partes.append(f"EN CONFLICTO con {rival} (las dos reemplazan a {viejo})")
+        return f"[{' · '.join(partes)}]" if partes else ""
+
+    puntajes = {n["name"]: s for s, n in fused}
+    vigentes, viejas, puestas = [], [], set()
+    for s, n in fused:
+        nm = n["name"]
+        if vigencia.motivo(nm, mapa):
+            viejas.append((s, n, marca(n)))
+            # la vigente ocupa el lugar de la vieja aunque no repita las palabras
+            rige = vigencia.vigente_de(nm, mapa, por_nombre)
+            if rige and rige not in puestas:
+                puestas.add(rige)
+                vigentes.append((puntajes.get(rige, s), por_nombre[rige],
+                                 marca(por_nombre[rige], f"vigente; reemplaza a {nm}")))
+        elif nm not in puestas:
+            puestas.add(nm)
+            vigentes.append((s, n, marca(n)))
+    return vigentes + viejas
+
+
 REINTENTOS_DB = 3
 
 

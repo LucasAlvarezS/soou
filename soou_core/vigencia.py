@@ -90,6 +90,75 @@ def motivo(nombre: str, mapa: dict) -> str | None:
     return f"reemplazada por {mapa[nombre]}" if mapa[nombre] else "reemplazada"
 
 
+def vigente_de(nombre: str, mapa: dict, existentes) -> str | None:
+    """La version vigente al final de la cadena de reemplazos (A -> B -> C da C),
+    o None si no hay una conocida. Excluir la vieja no alcanza: la nueva suele no
+    repetir las palabras de la pregunta y el agente se quedaba sin la respuesta."""
+    actual, vistos = nombre, {nombre}
+    while mapa.get(actual):
+        actual = mapa[actual]
+        if actual in vistos:                  # ciclo: no hay vigente clara
+            return None
+        vistos.add(actual)
+    return actual if actual != nombre and actual in existentes else None
+
+
+def rivales(notas: list) -> dict:
+    """{nota: {(rival, reemplazada)}}: vigentes que dicen reemplazar a la MISMA
+    nota. Es un conflicto declarado sin resolver: ninguna gana en silencio."""
+    por_viejo = {}
+    for n in notas:
+        if estado(n) == "reemplazada":
+            continue
+        for viejo in lista((n.get("meta") or {}).get("supersedes")):
+            por_viejo.setdefault(viejo, []).append(n["name"])
+    out = {}
+    for viejo, nuevas in por_viejo.items():
+        for a in nuevas:
+            for b in nuevas:
+                if a != b:
+                    out.setdefault(a, set()).add((b, viejo))
+    return out
+
+
+def fecha(n: dict) -> str:
+    """Fecha de la nota (AAAA-MM-DD) desde updated, recorded_at o date; '' si no hay."""
+    m = n.get("meta") or {}
+    for k in ("updated", "recorded_at", "date", "created"):
+        v = str(m.get(k) or "").strip().strip("\"'")
+        if re.match(r"\d{4}-\d{2}-\d{2}", v):
+            return v[:10]
+    return ""
+
+
+# tipos donde dos notas sobre lo mismo con distinta fecha suelen ser versiones
+# de una decision (no aplica a sesiones, fuentes ni proyectos)
+TIPOS_DECISION = ("decision", "preference", "convention", "rule", "policy")
+_PALABRA = re.compile(r"[a-záéíóúñü]{3,}")
+_VACIAS = {"las", "los", "del", "con", "para", "por", "que", "una", "uno", "sobre", "the",
+           "and", "for", "decision", "decisión"}
+
+
+def _tema(n: dict) -> set:
+    titulo = next((l[2:] for l in (n.get("body") or "").splitlines() if l.startswith("# ")), "")
+    palabras = _PALABRA.findall((n["name"].replace("-", " ") + " " + titulo).lower())
+    return {p[:5] for p in palabras if p not in _VACIAS}
+
+
+def posible_version(a: dict, b: dict) -> bool:
+    """True si a y b parecen versiones de la misma decision sin cadena declarada:
+    mismo tipo de decision, titulos casi iguales y fechas distintas. Solo marca:
+    no decide cual rige (registrar, no inferir)."""
+    ta = str((a.get("meta") or {}).get("type", "")).lower()
+    if ta not in TIPOS_DECISION or ta != str((b.get("meta") or {}).get("type", "")).lower():
+        return False
+    fa, fb = fecha(a), fecha(b)
+    if not fa or not fb or fa == fb:
+        return False
+    sa, sb = _tema(a), _tema(b)
+    return bool(sa and sb) and len(sa & sb) / len(sa | sb) >= 0.5
+
+
 def revisar(notas: list) -> list:
     """Problemas de vigencia para el lint: [{"nota", "problema"}]. Solo mira la
     estructura declarada; no infiere contradicciones del texto (eso sigue siendo

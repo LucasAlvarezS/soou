@@ -394,10 +394,11 @@ def cmd_query(args):
         print("Sin coincidencias.")
         return
     print(f"(retrieval hibrido BM25 + {backend}, fusion RRF)\n")
-    for score, n in fused[: args.limit]:
+    for score, n, marca in indice.con_vigencia(fused, notes)[: args.limit]:
         rel = n["path"].relative_to(rutas.ROOT).as_posix()
         ls = indice.note_links(n)
-        print(f"[{n['area']}] {n['name']}  (rrf {score:.4f})  {rel}")
+        print(f"[{n['area']}] {n['name']}  (rrf {score:.4f})  {rel}"
+              + (f"  {marca}" if marca else ""))
         snippet = re.sub(r"\s+", " ", n["body"]).strip()[:200]
         print(f"    {snippet}")
         if ls:

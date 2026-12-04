@@ -195,6 +195,13 @@ arrive tagged `[sin comprobar]`.
 
 A replaced decision is not deleted: it leaves the context and its history stays
 in the `supersedes` chain. Either note declaring the replacement is enough.
+When the old note matches a question, the current one at the end of the chain
+takes its place, marked `[vigente; reemplaza a ...]`, even if it shares no words
+with the question; `query` and `brain_query` do the same and list the old one
+last. Two current notes replacing the same one both arrive marked `en conflicto`:
+neither wins silently. Two decisions with nearly the same title and different
+dates, with no chain declared, arrive marked `posible version anterior` /
+`mas reciente`: soou flags them and does not decide which one holds.
 `lint` flags broken chains, notes still current although another replaces them,
 and two current notes replacing the same one. `pinned` is still only overwrite
 protection.
