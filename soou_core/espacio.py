@@ -67,3 +67,10 @@ def _write_plan_state(wt_path, state):
             json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
+
+
+def descartar(root, wt_path, branch) -> None:
+    """Quita el worktree del run y su rama (el repo del usuario no se toca)."""
+    subprocess.run(["git", "-C", root, "worktree", "remove", "--force", wt_path],
+                   capture_output=True)
+    subprocess.run(["git", "-C", root, "branch", "-D", branch], capture_output=True)

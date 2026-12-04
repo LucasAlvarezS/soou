@@ -12,6 +12,7 @@ Aqui queda solo la coordinacion: inicio y cierre del run en el bus, corte con
 Ctrl+C, modo dual, plan multipaso y captura al cerebro. soou.py lo re-exporta;
 dentro de soou_core se usa como `harness.nombre`."""
 
+from dataclasses import dataclass
 from pathlib import Path
 import concurrent.futures
 import datetime as dt
@@ -242,20 +243,13 @@ def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=
         print("  [!] " + validacion._AVISO_VEREDICTO[veredicto] + ".")
 
     rama = {"rama": branch, "wt": wt_path, "root": root}
-    corto = eventos.corto(run_id)
     if ok_all:
-        subprocess.run(["git", "-C", wt_path, "add", "-A", "--", ".", ":(exclude).soou-plan.json"],
-                       capture_output=True)
-        cm = subprocess.run(["git", "-C", wt_path, "commit", "-q", "-m",
-                             f"soou plan: {prompt[:70]}"], capture_output=True, text=True)
-        if cm.returncode == 0 or state.get("checkpoints"):
+        if espacio._checkpoint(wt_path, f"soou plan: {prompt[:70]}") or state.get("checkpoints"):
             rev = revision._revision_automatica(run_id, cfg)
             # tras una correccion, la validacion vigente es la ultima
             veredicto = (eventos.resumen(run_id)["validacion"] or {}).get("veredicto", veredicto)
             print(f"\n[plan] {len(subs)} subtareas completas en rama {branch}")
-            print(f"  revisar  : soou review {corto}   (aceptar: --accept · descartar: --discard)")
-            print(f"  aceptar  : git -C \"{root}\" merge {branch} && git -C \"{root}\" worktree remove \"{wt_path}\"")
-            print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && git -C \"{root}\" branch -D {branch}")
+            _sugerir_decision(run_id, root, wt_path, branch)
             eventos.emitir(run_id, "run_fin", estado=_estado_final(veredicto, rev),
                            decision_pendiente=True, veredicto=veredicto,
                            revision=rev["veredicto"] if rev else None, **rama)
@@ -327,155 +321,237 @@ def _avisar_a_medias():
                   f"soou review {corto} --discard")
 
 
-def _cmd_run(args):
-    if getattr(args, "resume", None):
-        wt_path = args.resume
-        state_path = Path(wt_path) / ".soou-plan.json"
-        if not state_path.exists():
-            print("[resume] no hay estado de plan en " + wt_path)
-            return
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-        pending = state["subs"][state["done"]:]
-        if not pending:
-            print("[resume] plan ya completo (" + str(state["done"]) + "/"
-                  + str(len(state["subs"])) + ").")
-            return
-        print("[resume] reanudando " + str(len(pending))
-              + " subtareas pendientes (de " + str(len(state["subs"]))
-              + ") en rama " + state["branch"])
-        _run_plan_execute(
-            state["prompt"], state["subs"], indice.load_notes(), config.load_config(),
-            int(os.environ.get("SOOU_DEPTH", "0")),
-            wt=(state["root"], state["wt_path"], state["branch"]),
-            start=state["done"])
-        return
+@dataclass
+class _Run:
+    """Lo que se decide al empezar un run y comparten sus fases."""
+    args: object
+    prompt: str
+    notes: list
+    cfg: dict
+    tier: str
+    reason: str
+    level: str
+    flow: str
+    run_id: str
+    allow_write: bool
+    use_brain: bool
+    avail: list
+    dual: bool
 
+    @property
+    def modo(self) -> str:
+        return "escribir" if self.allow_write else "leer"
+
+    @property
+    def es_plan(self) -> bool:
+        return bool(getattr(self.args, "plan", False))
+
+    @property
+    def dry(self) -> bool:
+        return bool(getattr(self.args, "dry", False))
+
+    def etiquetas(self, ad) -> str:
+        return _etiquetas(config._model_for(ad.name, self.level),
+                          config._reasoning_for(ad.name, self.level))
+
+
+def _cmd_run(args):
+    """Un run, por fases: clasificar, anunciar, (plan | simulacion | dual), worktree,
+    ejecutar con fallback y cerrar. Cada fase es una funcion de abajo."""
+    if getattr(args, "resume", None):
+        return _reanudar(args.resume)
     if not args.task:
         print("[run] falta una tarea (o usa --resume WORKTREE).")
         return
+    run = _clasificar(args)
+    _anunciar(run)
+    if run.es_plan and _modo_plan(run):
+        return
+    if run.dry:
+        return _simular(run)
+    if not run.avail:
+        print("[error] no hay agentes disponibles que puedan " + ("escribir." if run.allow_write
+              else "leer con una restriccion verificada (mira 'soou agents')."))
+        eventos.emitir(run.run_id, "run_fin", estado="fallo", motivo="sin agentes disponibles")
+        return
 
+    ctx = _brain_context(run.prompt, run_id=run.run_id) if run.use_brain else ""
+    print(f"[run] id {run.run_id}  ·  en vivo: soou watch {eventos.corto(run.run_id)}  ·  "
+          f"recibo: soou receipt {eventos.corto(run.run_id)}")
+    req = contrato.TaskRequest(tarea=run.prompt, contexto=ctx, modo=run.modo,
+                               run_id=run.run_id, nivel=run.level)
+    if run.dual:
+        return _correr_dual(run, req)
+    wt = None
+    if run.allow_write:
+        wt = _abrir_worktree(run, req)
+        if wt is None:
+            return
+    res = _ejecutar(run, req)
+    if wt is None:
+        return _cerrar_lectura(run, res)
+    _cerrar_escritura(run, res, wt)
+
+
+def _reanudar(wt_path):
+    """--resume: sigue un plan cortado desde su estado en el worktree."""
+    state_path = Path(wt_path) / ".soou-plan.json"
+    if not state_path.exists():
+        print("[resume] no hay estado de plan en " + wt_path)
+        return
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    pending = state["subs"][state["done"]:]
+    if not pending:
+        print("[resume] plan ya completo (" + str(state["done"]) + "/"
+              + str(len(state["subs"])) + ").")
+        return
+    print("[resume] reanudando " + str(len(pending))
+          + " subtareas pendientes (de " + str(len(state["subs"]))
+          + ") en rama " + state["branch"])
+    _run_plan_execute(
+        state["prompt"], state["subs"], indice.load_notes(), config.load_config(),
+        int(os.environ.get("SOOU_DEPTH", "0")),
+        wt=(state["root"], state["wt_path"], state["branch"]),
+        start=state["done"])
+
+
+def _clasificar(args) -> _Run:
+    """Nivel de la tarea, si lleva contexto, modo y agentes candidatos en orden."""
     prompt = " ".join(args.task)
     notes = indice.load_notes()
     fused, _ = indice.rank_notes(prompt, notes)
-    tier, reason, strat = router.classify_task(prompt, notes, fused)
+    tier, reason, _strat = router.classify_task(prompt, notes, fused)
     level, flow = router.flow_for(tier, reason)
     cfg = config.load_config()
     use_brain = (level != "trivial" and cfg.get("brain_context", True)
                  and not getattr(args, "no_brain", False))
     allow_write = getattr(args, "write", False)   # seguridad: escribir solo si se pide explícito
-    modo = "escribir" if allow_write else "leer"
-    caps = cfg["caps"]
-    avail = ejecutor.candidatos(level, modo, cfg, prompt)
+    avail = ejecutor.candidatos(level, "escribir" if allow_write else "leer", cfg, prompt)
     # dual-agent: nivel ambiguo/alto-riesgo + perfil con parallel_agents + ≥2 agentes.
     # Verificación cruzada (lectura/plan); no se combina con escritura por seguridad.
-    dual = (level == "ambiguous/high-risk" and caps.get("parallel_agents")
-            and len(avail) >= 2 and not allow_write)
+    dual = bool(level == "ambiguous/high-risk" and cfg["caps"].get("parallel_agents")
+                and len(avail) >= 2 and not allow_write)
+    return _Run(args=args, prompt=prompt, notes=notes, cfg=cfg, tier=tier, reason=reason,
+                level=level, flow=flow,
+                run_id=getattr(args, "run_id", None) or ejecutor.nuevo_run_id(),
+                allow_write=allow_write, use_brain=use_brain, avail=avail, dual=dual)
 
-    print(f"[run] perfil: {cfg['profile']}  ·  nivel: {level}  ·  flujo: {flow}")
-    pref = avail[0].name if avail else "NINGUNO"
-    pref_model = config._model_for(pref, level) if avail else None
+
+def _anunciar(run: _Run):
+    """Nivel y routing en consola; inicio del run en el bus (salvo --dry sin --plan)."""
+    print(f"[run] perfil: {run.cfg['profile']}  ·  nivel: {run.level}  ·  flujo: {run.flow}")
+    pref = run.avail[0].name if run.avail else "NINGUNO"
+    pref_model = config._model_for(pref, run.level) if run.avail else None
     pref_label = f" (modelo {pref_model})" if pref_model else ""
-    print(f"[run] routing (eje costo): preferido -> {pref}{pref_label}  ·  fallback -> {[a.name for a in avail[1:]] or '—'}")
-    run_id = getattr(args, "run_id", None) or ejecutor.nuevo_run_id()
-    es_plan = getattr(args, "plan", False)
-    if es_plan or not getattr(args, "dry", False):
-        eventos.emitir(run_id, "run_inicio", tarea=prompt, nivel=level, tier=tier, flujo=flow,
-                       origen=getattr(args, "origen", None) or "cli", escritura=allow_write,
-                       plan=es_plan, perfil=cfg["profile"], preferido=pref,
-                       modelo_preferido=pref_model,
-                       fallback=[a.name for a in avail[1:]], cwd=os.getcwd())
-    if getattr(args, "plan", False):
-        # --plan EXPLÍCITO: el usuario lo pidió → descomponer siempre (el gate por nivel
-        # vive en el modo AUTOMÁTICO, brain_orchestrate). Si sale 1 subtarea, era simple.
-        # SOOU_DEPTH acota la recursión: los agentes hijos no re-planifican al infinito.
-        depth = int(os.environ.get("SOOU_DEPTH", "0"))
-        if depth >= 2:
-            print("[plan] limite de profundidad; ejecuto plano sin descomponer")
-        else:
-            subs = _plan_task(prompt, notes, run_id)
-            if len(subs) <= 1:
-                print("[plan] tarea atómica; no se descompone (1 subtarea).")
-            else:
-                print(f"[plan] descomposicion en {len(subs)} subtareas:")
-                for i, subtask in enumerate(subs, 1):
-                    print(f"  {i}. {subtask}")
-            if not getattr(args, "write", False):
-                eventos.emitir(run_id, "run_fin", estado="ok", motivo="solo plan")
-                return   # solo-descomposición
-            os.environ["SOOU_DEPTH"] = str(depth + 1)   # los hijos heredan profundidad+1
-            _run_plan_execute(prompt, subs, notes, cfg, depth, run_id=run_id)
-            return
-    if getattr(args, "dry", False):
-        print(f"[dry] inyectaría contexto del cerebro: {use_brain} · escritura: {allow_write}")
-        if dual:
-            print(f"[dry] DUAL-AGENT: {avail[0].name} + {avail[1].name} en paralelo + verificación cruzada")
-        if allow_write:
-            root = espacio._git_root(".")
-            print(f"[dry] escritura en git worktree aparte (rama soou/run-*) de: {root or 'NO es repo git -> se abortaría'}")
-        if use_brain:
-            print("[dry] contexto:\n" + (_brain_context(prompt) or "  (sin coincidencias)"))
-        return
-    if not avail:
-        print("[error] no hay agentes disponibles que puedan " + ("escribir." if allow_write
-              else "leer con una restriccion verificada (mira 'soou agents')."))
-        eventos.emitir(run_id, "run_fin", estado="fallo", motivo="sin agentes disponibles")
-        return
+    fallback = [a.name for a in run.avail[1:]]
+    print(f"[run] routing (eje costo): preferido -> {pref}{pref_label}  ·  "
+          f"fallback -> {fallback or '—'}")
+    if run.es_plan or not run.dry:
+        eventos.emitir(run.run_id, "run_inicio", tarea=run.prompt, nivel=run.level,
+                       tier=run.tier, flujo=run.flow,
+                       origen=getattr(run.args, "origen", None) or "cli",
+                       escritura=run.allow_write, plan=run.es_plan, perfil=run.cfg["profile"],
+                       preferido=pref, modelo_preferido=pref_model, fallback=fallback,
+                       cwd=os.getcwd())
 
-    ctx = _brain_context(prompt, run_id=run_id) if use_brain else ""
-    print(f"[run] id {run_id}  ·  en vivo: soou watch {eventos.corto(run_id)}  ·  "
-          f"recibo: soou receipt {eventos.corto(run_id)}")
-    req = contrato.TaskRequest(tarea=prompt, contexto=ctx, modo=modo, run_id=run_id,
-                               nivel=level)
 
-    if dual:
-        # 2 agentes resuelven la MISMA tarea → se contrastan (patrón dual-planner).
-        print(f"[run] DUAL-AGENT ({avail[0].name} + {avail[1].name}) · verificación cruzada\n")
-        pares = list(enumerate(avail[:2]))
-        for _, ad in pares:
-            print(f"[run] -> {ad.name}{_etiquetas(config._model_for(ad.name, level), config._reasoning_for(ad.name, level))}…")
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda p: ejecutor.intentar(p[1], req, intento=p[0]), pares))
-        for r in results:
-            print(f"\n----- {r.agente} ({'ok' if r.cumple('minimo') else 'falló: ' + r.motivo}) -----")
-            print(r.respuesta[:1800])
-        oks = [r for r in results if r.cumple("minimo")]
-        print("\n[verificación] " + (
-            f"{len(oks)}/2 agentes respondieron ({', '.join(r.agente for r in oks)}); "
-            "contrasta ambas respuestas antes de decidir." if oks
-            else "ningún agente completó."))
-        if len(oks) == 2:
-            normalized = [re.sub(r"\s+", " ", r.respuesta.lower()).strip() for r in oks]
-            words = [set(re.findall(r"\w+", text)) for text in normalized]
-            smaller, larger = sorted(words, key=len)
-            contained = bool(smaller) and len(smaller & larger) / len(smaller) > 0.6
-            similar = difflib.SequenceMatcher(None, *normalized).ratio() > 0.6
-            print("[juez] alto acuerdo entre agentes" if (contained or similar)
-                  else "[juez] discrepan — revisa ambas")
-        for r in oks:                          # captura universal (ambas respuestas)
-            _capture_run(prompt, r.agente, r.respuesta, run_id=f"{run_id}-{r.agente}")
-        eventos.emitir(run_id, "run_fin", estado="ok" if oks else "fallo",
-                       motivo=f"dual: {len(oks)}/2 agentes respondieron")
-        return
+def _modo_plan(run: _Run) -> bool:
+    """--plan EXPLÍCITO: el usuario lo pidió → descomponer siempre (el gate por nivel
+    vive en el modo AUTOMÁTICO, brain_orchestrate). Si sale 1 subtarea, era simple.
+    SOOU_DEPTH acota la recursión: los agentes hijos no re-planifican al infinito.
+    Devuelve True si el run quedo resuelto aqui."""
+    depth = int(os.environ.get("SOOU_DEPTH", "0"))
+    if depth >= 2:
+        print("[plan] limite de profundidad; ejecuto plano sin descomponer")
+        return False
+    subs = _plan_task(run.prompt, run.notes, run.run_id)
+    if len(subs) <= 1:
+        print("[plan] tarea atómica; no se descompone (1 subtarea).")
+    else:
+        print(f"[plan] descomposicion en {len(subs)} subtareas:")
+        for i, subtask in enumerate(subs, 1):
+            print(f"  {i}. {subtask}")
+    if not run.allow_write:
+        eventos.emitir(run.run_id, "run_fin", estado="ok", motivo="solo plan")
+        return True   # solo-descomposición
+    os.environ["SOOU_DEPTH"] = str(depth + 1)   # los hijos heredan profundidad+1
+    _run_plan_execute(run.prompt, subs, run.notes, run.cfg, depth, run_id=run.run_id)
+    return True
 
-    # escritura en un git worktree aparte: el repo no se toca mid-run
-    wt = None
-    if allow_write:
+
+def _simular(run: _Run):
+    """--dry: dice que haria, sin lanzar agentes ni tocar nada."""
+    print(f"[dry] inyectaría contexto del cerebro: {run.use_brain} · escritura: {run.allow_write}")
+    if run.dual:
+        print(f"[dry] DUAL-AGENT: {run.avail[0].name} + {run.avail[1].name} en paralelo "
+              "+ verificación cruzada")
+    if run.allow_write:
         root = espacio._git_root(".")
-        if not root:
-            print("[aviso] el cwd no es repo git; sin worktree aparte -> aborto la escritura.")
-            eventos.emitir(run_id, "run_fin", estado="fallo", motivo="el cwd no es repo git")
-            return
-        wt_path, branch, err = espacio._make_worktree(root, run_id)
-        if not wt_path:
-            print(f"[aviso] no se pudo crear worktree ({err}); aborto por seguridad.")
-            eventos.emitir(run_id, "run_fin", estado="fallo", motivo="no se pudo crear worktree")
-            return
-        req.workspace, wt = wt_path, (root, wt_path, branch)
-        eventos.emitir(run_id, "worktree", rama=branch, wt=wt_path, root=root)
-        print(f"[run] worktree aparte: rama {branch}")
+        print(f"[dry] escritura en git worktree aparte (rama soou/run-*) de: "
+              f"{root or 'NO es repo git -> se abortaría'}")
+    if run.use_brain:
+        print("[dry] contexto:\n" + (_brain_context(run.prompt) or "  (sin coincidencias)"))
 
+
+def _correr_dual(run: _Run, req):
+    """2 agentes resuelven la MISMA tarea en paralelo y se contrastan (patrón
+    dual-planner). Solo lectura: nunca escriben a la vez."""
+    print(f"[run] DUAL-AGENT ({run.avail[0].name} + {run.avail[1].name}) · verificación cruzada\n")
+    pares = list(enumerate(run.avail[:2]))
+    for _, ad in pares:
+        print(f"[run] -> {ad.name}{run.etiquetas(ad)}…")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda p: ejecutor.intentar(p[1], req, intento=p[0]), pares))
+    for r in results:
+        print(f"\n----- {r.agente} ({'ok' if r.cumple('minimo') else 'falló: ' + r.motivo}) -----")
+        print(r.respuesta[:1800])
+    oks = [r for r in results if r.cumple("minimo")]
+    print("\n[verificación] " + (
+        f"{len(oks)}/2 agentes respondieron ({', '.join(r.agente for r in oks)}); "
+        "contrasta ambas respuestas antes de decidir." if oks
+        else "ningún agente completó."))
+    if len(oks) == 2:
+        print("[juez] alto acuerdo entre agentes" if _coinciden(oks[0].respuesta, oks[1].respuesta)
+              else "[juez] discrepan — revisa ambas")
+    for r in oks:                          # captura universal (ambas respuestas)
+        _capture_run(run.prompt, r.agente, r.respuesta, run_id=f"{run.run_id}-{r.agente}")
+    eventos.emitir(run.run_id, "run_fin", estado="ok" if oks else "fallo",
+                   motivo=f"dual: {len(oks)}/2 agentes respondieron")
+
+
+def _coinciden(a: str, b: str) -> bool:
+    """Alto acuerdo entre dos respuestas: una contiene casi todo el vocabulario
+    de la otra, o el texto es parecido."""
+    normalized = [re.sub(r"\s+", " ", t.lower()).strip() for t in (a, b)]
+    words = [set(re.findall(r"\w+", text)) for text in normalized]
+    smaller, larger = sorted(words, key=len)
+    contained = bool(smaller) and len(smaller & larger) / len(smaller) > 0.6
+    return contained or difflib.SequenceMatcher(None, *normalized).ratio() > 0.6
+
+
+def _abrir_worktree(run: _Run, req):
+    """Escritura en un git worktree aparte: el repo no se toca mid-run.
+    Devuelve (root, wt_path, branch) o None si no se pudo (el run queda cerrado)."""
+    root = espacio._git_root(".")
+    if not root:
+        print("[aviso] el cwd no es repo git; sin worktree aparte -> aborto la escritura.")
+        eventos.emitir(run.run_id, "run_fin", estado="fallo", motivo="el cwd no es repo git")
+        return None
+    wt_path, branch, err = espacio._make_worktree(root, run.run_id)
+    if not wt_path:
+        print(f"[aviso] no se pudo crear worktree ({err}); aborto por seguridad.")
+        eventos.emitir(run.run_id, "run_fin", estado="fallo", motivo="no se pudo crear worktree")
+        return None
+    req.workspace = wt_path
+    eventos.emitir(run.run_id, "worktree", rama=branch, wt=wt_path, root=root)
+    print(f"[run] worktree aparte: rama {branch}")
+    return root, wt_path, branch
+
+
+def _ejecutar(run: _Run, req):
+    """Un agente con fallback ordenado; devuelve el resultado util o None."""
     def empezar(ad, r):
-        print(f"[run] -> {ad.name}{_etiquetas(config._model_for(ad.name, level), config._reasoning_for(ad.name, level))} (write={allow_write})…")
+        print(f"[run] -> {ad.name}{run.etiquetas(ad)} (write={run.allow_write})…")
 
     def fallar(ad, r):
         if r.codigo_error == contrato.E_PRESUPUESTO:
@@ -485,58 +561,65 @@ def _cmd_run(args):
         detalle = " ".join(r.respuesta.split())[:200] or "(sin salida)"
         print(f"[aviso] {ad.name} no sirvio: {r.motivo} ({detalle}); fallback al siguiente…")
 
-    res, _intentos = ejecutor.ejecutar_con_fallback(req, avail, empezar, fallar)
-    ok = res is not None
-    if ok:
+    res, _intentos = ejecutor.ejecutar_con_fallback(req, run.avail, empezar, fallar)
+    if res is not None:
         print(res.respuesta[:2000])
+    return res
 
-    if not wt:
-        # una respuesta de solo lectura no pasa por validadores: queda marcada asi
-        # en el cerebro para que el destilado no la trate como hecho comprobado.
-        if ok:
-            _capture_run(prompt, res.agente, res.respuesta, run_id=run_id)
-        else:
-            print("[error] todos los agentes fallaron.")
-        eventos.emitir(run_id, "run_fin", estado="ok" if ok else "fallo",
-                       **({} if ok else {"motivo": "todos los agentes fallaron"}))
-        return
 
+def _cerrar_lectura(run: _Run, res):
+    """Una respuesta de solo lectura no pasa por validadores: queda marcada asi
+    en el cerebro para que el destilado no la trate como hecho comprobado."""
+    if res is not None:
+        _capture_run(run.prompt, res.agente, res.respuesta, run_id=run.run_id)
+    else:
+        print("[error] todos los agentes fallaron.")
+    eventos.emitir(run.run_id, "run_fin", estado="ok" if res is not None else "fallo",
+                   **({} if res is not None else {"motivo": "todos los agentes fallaron"}))
+
+
+def _cerrar_escritura(run: _Run, res, wt):
+    """Validar (con reparacion), capturar, commitear en la rama del run, revisar
+    si el nivel lo pide y dejar la decision al usuario."""
     root, wt_path, branch = wt
-    if not ok:
-        subprocess.run(["git", "-C", root, "worktree", "remove", "--force", wt_path], capture_output=True)
-        subprocess.run(["git", "-C", root, "branch", "-D", branch], capture_output=True)
+    if res is None:
+        espacio.descartar(root, wt_path, branch)
         print("[run] worktree descartado (el agente no completó).")
         print("[error] todos los agentes fallaron.")
-        eventos.emitir(run_id, "run_fin", estado="fallo", motivo="todos los agentes fallaron")
+        eventos.emitir(run.run_id, "run_fin", estado="fallo", motivo="todos los agentes fallaron")
         return
-    resultados, veredicto, verificado, _vueltas = validacion._validar_y_reparar(
-        wt_path, None, prompt, level, run_id, res.agente, cfg)
+    _resultados, veredicto, verificado, _vueltas = validacion._validar_y_reparar(
+        wt_path, None, run.prompt, run.level, run.run_id, res.agente, run.cfg)
     ejecutor._traza({"gen_ai.operation.name": "validate", "soou.branch": branch,
-                     "soou.run_id": run_id, "soou.status": veredicto, "soou.reason": verificado})
-    _capture_run(prompt, res.agente, res.respuesta, verificado=verificado, run_id=run_id,
-                 veredicto=veredicto)
+                     "soou.run_id": run.run_id, "soou.status": veredicto,
+                     "soou.reason": verificado})
+    _capture_run(run.prompt, res.agente, res.respuesta, verificado=verificado,
+                 run_id=run.run_id, veredicto=veredicto)
     # COMMIT en la rama del worktree: si no, la rama queda == base y el
     # `git merge` sugerido no traería NADA (el trabajo quedaría varado).
-    subprocess.run(["git", "-C", wt_path, "add", "-A", "--", ".", ":(exclude).soou-plan.json"],
-                   capture_output=True)
-    cm = subprocess.run(["git", "-C", wt_path, "commit", "-q", "-m",
-                         f"soou run: {prompt[:70]}"], capture_output=True, text=True)
-    if cm.returncode != 0:
+    if not espacio._checkpoint(wt_path, f"soou run: {run.prompt[:70]}"):
         print("\n[worktree] el agente no dejó cambios que commitear (nada que mergear).")
-        subprocess.run(["git", "-C", root, "worktree", "remove", "--force", wt_path], capture_output=True)
-        subprocess.run(["git", "-C", root, "branch", "-D", branch], capture_output=True)
-        eventos.emitir(run_id, "run_fin", estado="sin_cambios")
+        espacio.descartar(root, wt_path, branch)
+        eventos.emitir(run.run_id, "run_fin", estado="sin_cambios")
         return
-    rev = revision._revision_automatica(run_id, cfg)
-    veredicto = (eventos.resumen(run_id)["validacion"] or {}).get("veredicto", veredicto)
+    rev = revision._revision_automatica(run.run_id, run.cfg)
+    veredicto = (eventos.resumen(run.run_id)["validacion"] or {}).get("veredicto", veredicto)
     print(f"\n[worktree] commit en rama '{branch}' — {validacion._AVISO_VEREDICTO[veredicto]}.")
-    print(f"  revisar  : soou review {eventos.corto(run_id)}   (aceptar: --accept · descartar: --discard)")
-    print(f"  aceptar  : git -C \"{root}\" merge {branch} && git -C \"{root}\" worktree remove \"{wt_path}\"")
-    print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && git -C \"{root}\" branch -D {branch}")
-    eventos.emitir(run_id, "run_fin", estado=_estado_final(veredicto, rev),
+    _sugerir_decision(run.run_id, root, wt_path, branch)
+    eventos.emitir(run.run_id, "run_fin", estado=_estado_final(veredicto, rev),
                    decision_pendiente=True, veredicto=veredicto,
                    revision=rev["veredicto"] if rev else None,
                    rama=branch, wt=wt_path, root=root)
+
+
+def _sugerir_decision(run_id, root, wt_path, branch):
+    """Como revisar, aceptar o descartar la rama del run (soou review o git a mano)."""
+    print(f"  revisar  : soou review {eventos.corto(run_id)}   "
+          "(aceptar: --accept · descartar: --discard)")
+    print(f"  aceptar  : git -C \"{root}\" merge {branch} && "
+          f"git -C \"{root}\" worktree remove \"{wt_path}\"")
+    print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && "
+          f"git -C \"{root}\" branch -D {branch}")
 
 
 def _launch_plan_detached(task, origen: str = "mcp"):
