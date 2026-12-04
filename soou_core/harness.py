@@ -92,178 +92,234 @@ def _plan_task(task: str, notes, run_id: str | None = None) -> list[str]:
         t, run_id=rid, paso="plan"))
 
 
+@dataclass
+class _Plan:
+    """Un plan en ejecucion: su worktree, su estado reanudable y quien escribio."""
+    prompt: str
+    subs: list
+    notes: list
+    cfg: dict
+    run_id: str
+    root: str
+    wt_path: str
+    branch: str
+    state: dict
+    done: int = 0
+    autor: str | None = None          # para la reparacion: quien escribio al final
+    nivel_ultimo: str = "complex"
+
+    def guardar(self):
+        espacio._write_plan_state(self.wt_path, self.state)
+
+    @property
+    def rama(self) -> dict:
+        return {"rama": self.branch, "wt": self.wt_path, "root": self.root}
+
+
 def _run_plan_execute(prompt, subs, notes, cfg, depth, wt=None, start=0, run_id=None):
     """Ejecuta el plan (fan-out multiagente): corre cada subtarea en UN worktree
     COMPARTIDO, cada una con el agente que le toca por cost-routing (clasifica la
     subtarea → nivel → orden de preferencia). NO hace auto-merge: deja el trabajo en
     la rama del worktree y sugiere aceptar/descartar. Devuelve None."""
+    plan = _preparar_plan(prompt, subs, notes, cfg, wt, start, run_id)
+    if plan is None:
+        return
+    ok_all = True
+    for idx in range(start, len(subs)):
+        if not _correr_paso(plan, idx):
+            ok_all = False
+            break
+    veredicto = _validar_plan(plan, ok_all)
+    _cerrar_plan(plan, ok_all, veredicto)
+
+
+def _pasos_iniciales(subs, start: int) -> list:
+    """Estado de cada paso: los anteriores a `start` ya hechos, el resto pendiente."""
+    return [{"sub": sub, "agent": None, "model": None,
+             "status": "done" if i < start else "pending"} for i, sub in enumerate(subs)]
+
+
+def _preparar_plan(prompt, subs, notes, cfg, wt, start, run_id):
+    """Worktree (nuevo, o el del plan que se reanuda), estado reanudable y bus.
+    Devuelve el _Plan, o None si no se pudo (el run queda cerrado)."""
     if wt is None:
         root = espacio._git_root(".")
         if not root:
             print("[plan] el cwd no es repo git; aborto.")
             eventos.emitir(run_id, "run_fin", estado="fallo", motivo="el cwd no es repo git")
-            return
+            return None
         wt_path, branch, err = espacio._make_worktree(root, run_id)
         if not wt_path:
             print(f"[plan] no se pudo crear worktree ({err}); aborto.")
             eventos.emitir(run_id, "run_fin", estado="fallo", motivo="no se pudo crear worktree")
-            return
-    else:
-        root, wt_path, branch = wt
-
-    if wt is None:
-        steps = [{"sub": sub, "agent": None, "model": None,
-                  "status": "pending"} for sub in subs]
+            return None
         base = subprocess.run(["git", "-C", wt_path, "rev-parse", "HEAD"],
                               capture_output=True, text=True).stdout.strip() or None
         state = {"prompt": prompt, "subs": subs, "done": start,
                  "branch": branch, "root": root, "wt_path": wt_path,
-                 "base": base, "steps": steps}
-        espacio._write_plan_state(wt_path, state)
+                 "base": base, "steps": _pasos_iniciales(subs, 0)}
     else:
-        state = {"prompt": prompt, "subs": subs, "done": start,
-                 "branch": branch, "root": root, "wt_path": wt_path}
-        try:
-            existing = json.loads(
-                (Path(wt_path) / ".soou-plan.json").read_text(encoding="utf-8"))
-            steps = existing.get("steps")
-            if not isinstance(steps, list) or len(steps) != len(subs):
-                steps = [{"sub": sub, "agent": None, "model": None,
-                          "status": "done" if i < start else "pending"}
-                         for i, sub in enumerate(subs)]
-            state.update(existing)
-            state.update({"prompt": prompt, "subs": subs, "done": start,
-                          "branch": branch, "root": root, "wt_path": wt_path,
-                          "steps": steps})
-        except Exception:
-            state["steps"] = [{"sub": sub, "agent": None, "model": None,
-                                "status": "done" if i < start else "pending"}
-                               for i, sub in enumerate(subs)]
-        espacio._write_plan_state(wt_path, state)
+        root, wt_path, branch = wt
+        state = _estado_reanudado(prompt, subs, start, root, wt_path, branch)
+    espacio._write_plan_state(wt_path, state)
     print(f"[plan] ejecutando {len(subs)} subtareas en worktree aparte (rama {branch})")
 
     run_id = state.get("run_id") or run_id or ejecutor.nuevo_run_id()
     state["run_id"] = run_id
-    espacio._write_plan_state(wt_path, state)
+    plan = _Plan(prompt=prompt, subs=subs, notes=notes, cfg=cfg, run_id=run_id, root=root,
+                 wt_path=wt_path, branch=branch, state=state, done=start)
+    plan.guardar()
     if wt is not None:          # reanudacion: el run sigue en el mismo bus
         eventos.emitir(run_id, "reanudado", desde=start + 1, tarea=prompt)
         if not any(e.get("tipo") == "plan" for e in eventos.leer(run_id)):
             eventos.emitir(run_id, "plan", subtareas=subs)
     eventos.emitir(run_id, "worktree", rama=branch, wt=wt_path, root=root)
-    ok_all = True
-    done = start
-    autor, nivel_ultimo = None, "complex"     # para la reparacion: quien escribio al final
-    for idx in range(start, len(subs)):
-        sub = subs[idx]
-        i = idx + 1
-        # cost-routing por SUBTAREA: la reclasifico para elegir el agente correcto
-        fused, _ = indice.rank_notes(sub, notes)
-        tier, reason, strat = router.classify_task(sub, notes, fused)
-        sublevel, _ = router.flow_for(tier, reason)
-        lista = ejecutor.candidatos(sublevel, "escribir", cfg, sub)
-        paso = f"{i}/{len(subs)}"
-        eventos.emitir(run_id, "paso_inicio", paso=paso, indice=idx, sub=sub, nivel=sublevel)
-        if not lista:
-            print("[plan] sin agente de escritura.")
-            eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx, estado="fallo")
-            ok_all = False
-            break
-        ctx = (_brain_context(sub, run_id=run_id, paso=paso, indice=idx)
-               if cfg.get("brain_context", True) else "")
-        # una subtarea puede ser de lectura ("revisar X"): no se le exigen cambios,
-        # pero el minimo (respuesta, sin "no pude") sigue valiendo.
-        req = contrato.TaskRequest(tarea=f"Subtarea ({i}/{len(subs)}): {sub}", contexto=ctx,
-                                   workspace=wt_path, modo="escribir", exige_cambios=False,
-                                   run_id=run_id, paso=paso, nivel=sublevel, indice=idx)
-        state["steps"][idx]["status"] = "running"
+    return plan
 
-        def empezar(ad, r, idx=idx, i=i, sub=sub, sublevel=sublevel):
-            modelo = config._model_for(ad.name, sublevel)
-            reasoning = config._reasoning_for(ad.name, sublevel)
-            state["steps"][idx]["agent"] = ad.name
-            state["steps"][idx]["model"] = modelo
-            espacio._write_plan_state(wt_path, state)
-            print(f"[plan] {i}/{len(subs)} -> {ad.name}{_etiquetas(modelo, reasoning)}: {sub}")
 
-        def fallar(ad, r):
-            detalle = " ".join(r.respuesta.split())[:200]
-            print(f"[plan]    {ad.name} no sirvio: {r.motivo} ({detalle}); pruebo el siguiente")
+def _estado_reanudado(prompt, subs, start, root, wt_path, branch) -> dict:
+    """El estado guardado del plan, con los pasos reconstruidos si no cuadran."""
+    state = {"prompt": prompt, "subs": subs, "done": start,
+             "branch": branch, "root": root, "wt_path": wt_path}
+    try:
+        existing = json.loads((Path(wt_path) / ".soou-plan.json").read_text(encoding="utf-8"))
+        steps = existing.get("steps")
+        if not isinstance(steps, list) or len(steps) != len(subs):
+            steps = _pasos_iniciales(subs, start)
+        state.update(existing)
+        state.update({"prompt": prompt, "subs": subs, "done": start,
+                      "branch": branch, "root": root, "wt_path": wt_path,
+                      "steps": steps})
+    except Exception:
+        state["steps"] = _pasos_iniciales(subs, start)
+    return state
 
-        res, intentos = ejecutor.ejecutar_con_fallback(req, lista, empezar, fallar)
-        if res is None:
-            motivo = intentos[-1].motivo if intentos else "sin intentos"
-            if intentos and intentos[-1].codigo_error == contrato.E_PRESUPUESTO:
-                print("[budget] limite diario alcanzado (" + config._budget_left_str()
-                      + "); se detiene. Reintenta manana o sube budget_per_day.")
-                if len(intentos) == 1:       # ni se intento: el paso sigue pendiente
-                    state["steps"][idx]["status"] = "pending"
-                    espacio._write_plan_state(wt_path, state)
-                    eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx,
-                                   estado="pendiente", motivo="presupuesto")
-                    ok_all = False
-                    break
-            print(f"[plan] subtarea {i} fallo con todos los agentes ({motivo}).")
-            state["steps"][idx]["status"] = "failed"
-            espacio._write_plan_state(wt_path, state)
-            eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx, estado="fallo",
-                           motivo=motivo)
-            ok_all = False
-            break
-        if espacio._checkpoint(wt_path, f"soou paso {i}/{len(subs)}: {sub[:60]}"):
-            state["checkpoints"] = state.get("checkpoints", 0) + 1
-        eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx, estado="ok",
-                       agente=res.agente)
-        autor, nivel_ultimo = res.agente, sublevel
-        state["steps"][idx]["status"] = "done"
-        done += 1
-        state["done"] = done
-        espacio._write_plan_state(wt_path, state)
-        extract = " ".join(res.respuesta.split())[:400]
-        if extract:
-            print(f"[plan]    {extract}")
 
-    # solo se repara un plan que termino sus pasos: uno cortado se reanuda primero
-    if ok_all:
-        resultados, veredicto, texto, vueltas = validacion._validar_y_reparar(
-            wt_path, state.get("base"), prompt, nivel_ultimo, run_id, autor, cfg,
-            checkpoint=True)
-    else:
-        resultados, veredicto, texto, vueltas = validacion._validar_y_reparar(
-            wt_path, state.get("base"), prompt, nivel_ultimo, run_id, autor,
-            {**cfg, "reparaciones": 0})
-    state["validacion"] = {"funcional": "ok"}.get(veredicto, veredicto)
-    state["reparaciones"] = vueltas
-    espacio._write_plan_state(wt_path, state)
-    ejecutor._traza({"gen_ai.operation.name": "validate", "soou.branch": branch,
-                     "soou.run_id": run_id, "soou.status": state["validacion"],
+def _correr_paso(plan: _Plan, idx: int) -> bool:
+    """Una subtarea con el agente que le toca por cost-routing, con fallback y un
+    punto de control al terminar. Devuelve False si el plan debe detenerse."""
+    sub, i, total = plan.subs[idx], idx + 1, len(plan.subs)
+    state, run_id = plan.state, plan.run_id
+    # cost-routing por SUBTAREA: la reclasifico para elegir el agente correcto
+    fused, _ = indice.rank_notes(sub, plan.notes)
+    tier, reason, _strat = router.classify_task(sub, plan.notes, fused)
+    sublevel, _ = router.flow_for(tier, reason)
+    lista = ejecutor.candidatos(sublevel, "escribir", plan.cfg, sub)
+    paso = f"{i}/{total}"
+    eventos.emitir(run_id, "paso_inicio", paso=paso, indice=idx, sub=sub, nivel=sublevel)
+    if not lista:
+        print("[plan] sin agente de escritura.")
+        eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx, estado="fallo")
+        return False
+    ctx = (_brain_context(sub, run_id=run_id, paso=paso, indice=idx)
+           if plan.cfg.get("brain_context", True) else "")
+    # una subtarea puede ser de lectura ("revisar X"): no se le exigen cambios,
+    # pero el minimo (respuesta, sin "no pude") sigue valiendo.
+    req = contrato.TaskRequest(tarea=f"Subtarea ({i}/{total}): {sub}", contexto=ctx,
+                               workspace=plan.wt_path, modo="escribir", exige_cambios=False,
+                               run_id=run_id, paso=paso, nivel=sublevel, indice=idx)
+    state["steps"][idx]["status"] = "running"
+
+    def empezar(ad, r):
+        modelo = config._model_for(ad.name, sublevel)
+        reasoning = config._reasoning_for(ad.name, sublevel)
+        state["steps"][idx]["agent"] = ad.name
+        state["steps"][idx]["model"] = modelo
+        plan.guardar()
+        print(f"[plan] {i}/{total} -> {ad.name}{_etiquetas(modelo, reasoning)}: {sub}")
+
+    def fallar(ad, r):
+        detalle = " ".join(r.respuesta.split())[:200]
+        print(f"[plan]    {ad.name} no sirvio: {r.motivo} ({detalle}); pruebo el siguiente")
+
+    res, intentos = ejecutor.ejecutar_con_fallback(req, lista, empezar, fallar)
+    if res is None:
+        return _paso_fallido(plan, idx, paso, intentos)
+    if espacio._checkpoint(plan.wt_path, f"soou paso {i}/{total}: {sub[:60]}"):
+        state["checkpoints"] = state.get("checkpoints", 0) + 1
+    eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx, estado="ok", agente=res.agente)
+    plan.autor, plan.nivel_ultimo = res.agente, sublevel
+    state["steps"][idx]["status"] = "done"
+    plan.done += 1
+    state["done"] = plan.done
+    plan.guardar()
+    extract = " ".join(res.respuesta.split())[:400]
+    if extract:
+        print(f"[plan]    {extract}")
+    return True
+
+
+def _paso_fallido(plan: _Plan, idx: int, paso: str, intentos) -> bool:
+    """Ningun agente pudo con el paso. Sin presupuesto y sin haberlo intentado, el
+    paso sigue pendiente (se reanuda); si no, queda fallido. Siempre detiene."""
+    state, run_id = plan.state, plan.run_id
+    motivo = intentos[-1].motivo if intentos else "sin intentos"
+    if intentos and intentos[-1].codigo_error == contrato.E_PRESUPUESTO:
+        print("[budget] limite diario alcanzado (" + config._budget_left_str()
+              + "); se detiene. Reintenta manana o sube budget_per_day.")
+        if len(intentos) == 1:       # ni se intento: el paso sigue pendiente
+            state["steps"][idx]["status"] = "pending"
+            plan.guardar()
+            eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx,
+                           estado="pendiente", motivo="presupuesto")
+            return False
+    print(f"[plan] subtarea {idx + 1} fallo con todos los agentes ({motivo}).")
+    state["steps"][idx]["status"] = "failed"
+    plan.guardar()
+    eventos.emitir(run_id, "paso_fin", paso=paso, indice=idx, estado="fallo", motivo=motivo)
+    return False
+
+
+def _validar_plan(plan: _Plan, ok_all: bool) -> str:
+    """Valida la rama del plan. Solo se repara un plan que termino sus pasos: uno
+    cortado se reanuda primero. Devuelve el veredicto."""
+    cfg = plan.cfg if ok_all else {**plan.cfg, "reparaciones": 0}
+    _resultados, veredicto, texto, vueltas = validacion._validar_y_reparar(
+        plan.wt_path, plan.state.get("base"), plan.prompt, plan.nivel_ultimo, plan.run_id,
+        plan.autor, cfg, **({"checkpoint": True} if ok_all else {}))
+    plan.state["validacion"] = {"funcional": "ok"}.get(veredicto, veredicto)
+    plan.state["reparaciones"] = vueltas
+    plan.guardar()
+    ejecutor._traza({"gen_ai.operation.name": "validate", "soou.branch": plan.branch,
+                     "soou.run_id": plan.run_id, "soou.status": plan.state["validacion"],
                      "soou.reason": texto})
     if veredicto == "fallo":
         print("  [!] la validacion FALLO: revisa la rama antes de aceptar el merge.")
     elif veredicto == "sin_verificacion_funcional":
         print("  [!] " + validacion._AVISO_VEREDICTO[veredicto] + ".")
+    return veredicto
 
-    rama = {"rama": branch, "wt": wt_path, "root": root}
-    if ok_all:
-        if espacio._checkpoint(wt_path, f"soou plan: {prompt[:70]}") or state.get("checkpoints"):
-            rev = revision._revision_automatica(run_id, cfg)
-            # tras una correccion, la validacion vigente es la ultima
-            veredicto = (eventos.resumen(run_id)["validacion"] or {}).get("veredicto", veredicto)
-            print(f"\n[plan] {len(subs)} subtareas completas en rama {branch}")
-            _sugerir_decision(run_id, root, wt_path, branch)
-            eventos.emitir(run_id, "run_fin", estado=_estado_final(veredicto, rev),
-                           decision_pendiente=True, veredicto=veredicto,
-                           revision=rev["veredicto"] if rev else None, **rama)
-        else:
-            print("\n[plan] las subtareas no dejaron cambios que commitear (nada que mergear).")
-            print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && git -C \"{root}\" branch -D {branch}")
-            eventos.emitir(run_id, "run_fin", estado="sin_cambios", decision_pendiente=True, **rama)
-    else:
-        print(f"\n[plan] {done}/{len(subs)} subtareas completadas; worktree conservado para inspección.")
+
+def _cerrar_plan(plan: _Plan, ok_all: bool, veredicto: str):
+    """Commit final, revision si el nivel la pide y la decision para el usuario;
+    un plan cortado queda conservado para reanudar."""
+    run_id, root, wt_path, branch = plan.run_id, plan.root, plan.wt_path, plan.branch
+    total = len(plan.subs)
+    descartar = (f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && "
+                 f"git -C \"{root}\" branch -D {branch}")
+    if not ok_all:
+        print(f"\n[plan] {plan.done}/{total} subtareas completadas; worktree conservado "
+              "para inspección.")
         print(f"  reanudar : soou run --resume \"{wt_path}\"")
-        print(f"  descartar: git -C \"{root}\" worktree remove --force \"{wt_path}\" && git -C \"{root}\" branch -D {branch}")
-        eventos.emitir(run_id, "run_fin", estado="cortado", motivo=f"{done}/{len(subs)} pasos",
-                       decision_pendiente=True, **rama)
-    return
+        print(descartar)
+        eventos.emitir(run_id, "run_fin", estado="cortado", motivo=f"{plan.done}/{total} pasos",
+                       decision_pendiente=True, **plan.rama)
+        return
+    if not (espacio._checkpoint(wt_path, f"soou plan: {plan.prompt[:70]}")
+            or plan.state.get("checkpoints")):
+        print("\n[plan] las subtareas no dejaron cambios que commitear (nada que mergear).")
+        print(descartar)
+        eventos.emitir(run_id, "run_fin", estado="sin_cambios", decision_pendiente=True,
+                       **plan.rama)
+        return
+    rev = revision._revision_automatica(run_id, plan.cfg)
+    # tras una correccion, la validacion vigente es la ultima
+    veredicto = (eventos.resumen(run_id)["validacion"] or {}).get("veredicto", veredicto)
+    print(f"\n[plan] {total} subtareas completas en rama {branch}")
+    _sugerir_decision(run_id, root, wt_path, branch)
+    eventos.emitir(run_id, "run_fin", estado=_estado_final(veredicto, rev),
+                   decision_pendiente=True, veredicto=veredicto,
+                   revision=rev["veredicto"] if rev else None, **plan.rama)
 
 
 def _etiquetas(modelo, reasoning) -> str:
