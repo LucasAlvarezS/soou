@@ -13,8 +13,9 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
-from soou_core import rutas
+from soou_core import procesos, rutas
 
 
 class AgentAdapter:
@@ -149,23 +150,32 @@ def _launch(argv, *, stdin_text=None, timeout=1200, cwd=None):
                             subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd,
                             creationflags=noconsole, start_new_session=(os.name != "nt"))
-    en_vivo = SALIDA_VIVA.get()
-    if en_vivo is not None:
-        out, err = _comunicar_en_vivo(proc, stdin_text, timeout, en_vivo)
-        return subprocess.CompletedProcess(cmdarg, proc.returncode, out, err)
+    guardian = procesos.vigilar(proc.pid)
+    with _lock_vivos:
+        _VIVOS.add(proc)
     try:
-        out, err = proc.communicate(input=stdin_text, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        # matar SOLO el proceso no alcanza: un agente deja hijos (node, shells,
-        # tests) que siguen escribiendo en el worktree mientras se limpia o se
-        # lanza el siguiente agente. Se mata el arbol entero antes de seguir.
-        _matar_arbol(proc)
-        try:
-            proc.communicate(timeout=10)
-        except Exception:
-            pass
-        raise
+        out, err = _comunicar_en_vivo(proc, stdin_text, timeout, SALIDA_VIVA.get())
+    finally:
+        with _lock_vivos:
+            _VIVOS.discard(proc)
+        procesos.soltar(guardian)
     return subprocess.CompletedProcess(cmdarg, proc.returncode, out, err)
+
+
+# Agentes vivos de este proceso. Un Ctrl+C llega solo al hilo principal: los
+# agentes del modo dual esperan en otros hilos y seguian corriendo (y el
+# interprete esperaba a esos hilos para salir). matar_todos() los corta a todos.
+_VIVOS: set = set()
+_lock_vivos = threading.Lock()
+
+
+def matar_todos() -> int:
+    """Mata el arbol de cada agente que este proceso tenga corriendo. Devuelve cuantos."""
+    with _lock_vivos:
+        vivos = list(_VIVOS)
+    for proc in vivos:
+        _matar_arbol(proc)
+    return len(vivos)
 
 
 # Salida en vivo: quien quiera ver lo que el agente imprime MIENTRAS trabaja (el
@@ -175,18 +185,27 @@ def _launch(argv, *, stdin_text=None, timeout=1200, cwd=None):
 SALIDA_VIVA = contextvars.ContextVar("soou_salida_viva", default=None)
 
 
+ESPERA_S = 0.5      # cada cuanto se despierta la espera (atiende Ctrl+C a tiempo)
+
+
 def _comunicar_en_vivo(proc, stdin_text, timeout, fn):
-    """Como communicate(), pero entregando cada linea a fn mientras llega."""
+    """Como communicate(), pero entregando cada linea a fn mientras llega (si
+    hay fn). La espera va en tramos cortos: un wait largo no se deja
+    interrumpir en Windows y el Ctrl+C llegaba recien cuando el agente
+    terminaba. Ante CUALQUIER salida anticipada (tiempo agotado, Ctrl+C, error)
+    se mata el arbol del agente: matar solo el proceso no alcanza, deja hijos
+    (node, shells, tests) escribiendo en el worktree."""
     partes = {"stdout": [], "stderr": []}
 
     def leer(stream, canal):
         try:
             for linea in iter(stream.readline, ""):
                 partes[canal].append(linea)
-                try:
-                    fn(linea.rstrip("\r\n"), canal)
-                except Exception:
-                    pass
+                if fn is not None:
+                    try:
+                        fn(linea.rstrip("\r\n"), canal)
+                    except Exception:
+                        pass
         except Exception:
             pass
 
@@ -207,9 +226,16 @@ def _comunicar_en_vivo(proc, stdin_text, timeout, fn):
             except Exception:
                 pass
 
+    limite = time.monotonic() + timeout if timeout else None
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
+        while True:
+            try:
+                proc.wait(timeout=ESPERA_S)
+                break
+            except subprocess.TimeoutExpired:
+                if limite is not None and time.monotonic() >= limite:
+                    raise subprocess.TimeoutExpired(proc.args, timeout) from None
+    except BaseException:
         _matar_arbol(proc)
         for h in hilos:
             h.join(timeout=10)
@@ -247,16 +273,7 @@ def resumir_linea(linea: str) -> str:
 
 def _matar_arbol(proc):
     """Termina un proceso y todos sus descendientes."""
-    try:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                           capture_output=True, timeout=30,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
-        else:
-            import signal
-            os.killpg(proc.pid, signal.SIGKILL)       # su propio grupo de procesos
-    except Exception:
-        pass
+    procesos.matar_arbol(proc.pid)
     try:
         proc.kill()
     except Exception:

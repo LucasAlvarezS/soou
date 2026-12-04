@@ -725,13 +725,38 @@ def cmd_run(args):
         try:
             return _cmd_run(args)
         except KeyboardInterrupt:
-            eventos.cerrar_abiertos("cancelado", "cortado por el usuario (Ctrl+C)")
+            n = agentes.matar_todos()
+            _avisar_a_medias()
+            eventos.cerrar_abiertos("cancelado", "cortado por el usuario (Ctrl+C)"
+                                    + (f"; se detuvo {n} agente(s)" if n else ""))
             raise
         except Exception as e:
+            agentes.matar_todos()
+            _avisar_a_medias()
             eventos.cerrar_abiertos("fallo", f"error interno: {e}"[:200])
             raise
         finally:
+            agentes.matar_todos()
             eventos.cerrar_abiertos("interrumpido", "el proceso terminó sin cerrar el run")
+
+
+def _avisar_a_medias():
+    """Un corte deja el worktree del run con lo que el agente alcanzo a escribir.
+    No se borra solo (puede servir), pero se dice donde esta y como descartarlo."""
+    for rid in list(eventos._abiertos):
+        wt = eventos.resumen(rid).get("wt")
+        if not wt or not Path(wt).is_dir():
+            continue
+        try:
+            sucio = subprocess.run(["git", "-C", wt, "status", "--porcelain"], capture_output=True,
+                                   text=True, timeout=15).stdout.strip()
+        except Exception:
+            sucio = ""
+        if sucio:
+            corto = eventos.corto(rid)
+            print(f"[!] run {corto}: el worktree quedo con cambios a medias ({wt}). "
+                  f"Revisalos con: soou review {corto} --diff  ·  descartalos con: "
+                  f"soou review {corto} --discard")
 
 
 def _cmd_run(args):

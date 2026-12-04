@@ -88,6 +88,7 @@ which is what keeps the imports free of cycles.
 | | `texto.py` | Tokenizer, accent folding, the Spanish/English stemmer, BM25, TF-IDF, TextRank |
 | | `saneado.py` | Scrubbing of injected client blocks and secrets before a session hits disk |
 | | `contrato.py` | The internal contract: `TaskRequest`, `TaskResult`, states, error codes, verification policies |
+| | `procesos.py` | Whether a process is alive, killing an agent's process tree, and the guardian that kills an agent when soou dies |
 | | `agentes.py` | Adapters for the agent CLIs, the recipe registry, safe process launch |
 | | `acp.py` | The minimal ACP v1 client (JSON-RPC over stdio) and its adapter |
 | | `vigencia.py` | Provenance and validity fields: replacements, the validity lint, run verification |

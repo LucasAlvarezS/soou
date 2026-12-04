@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import re
 import sqlite3
+import time
 from soou_core import rutas, texto, vigencia
 
 
@@ -78,25 +79,81 @@ def _index_entry(path: Path, st) -> dict:
     }
 
 
+ESPERA_DB = 5.0          # segundos que se espera un bloqueo de soou.db
+
+
 def _db():
     """Conexión a soou.db (SQLite embebido, stdlib). WAL para concurrencia
     entre agentes/hooks. El esquema es reconstruible desde los .md."""
     Path(rutas.DB_PATH).parent.mkdir(parents=True, exist_ok=True)   # instalacion nueva: ~/.soou
-    con = sqlite3.connect(str(rutas.DB_PATH), timeout=5.0)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=5000")
-    con.execute("""CREATE TABLE IF NOT EXISTS notes(
-        rel TEXT PRIMARY KEY, mtime INTEGER, size INTEGER,
-        name TEXT, area TEXT, body TEXT, meta TEXT,
-        tokens TEXT, links TEXT, placeholder INTEGER)""")
+    con = sqlite3.connect(str(rutas.DB_PATH), timeout=ESPERA_DB)
+    try:
+        # pasar a WAL pide un bloqueo exclusivo; si ya esta en WAL no hace falta
+        if con.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+            con.execute("PRAGMA journal_mode=WAL")
+        con.execute(f"PRAGMA busy_timeout={int(ESPERA_DB * 1000)}")
+        con.execute("""CREATE TABLE IF NOT EXISTS notes(
+            rel TEXT PRIMARY KEY, mtime INTEGER, size INTEGER,
+            name TEXT, area TEXT, body TEXT, meta TEXT,
+            tokens TEXT, links TEXT, placeholder INTEGER)""")
+    except BaseException:
+        con.close()
+        raise
     return con
+
+
+REINTENTOS_DB = 3
 
 
 def build_index() -> list[dict]:
     """Carga las notas vía índice SQLite (soou.db); sólo re-tokeniza las que
     cambiaron (por mtime/size). Mismo algoritmo de ranking que antes: la data es
-    idéntica, sólo cambia el almacén del índice (JSON → SQLite transaccional)."""
+    idéntica, sólo cambia el almacén del índice (JSON → SQLite transaccional).
+
+    soou.db es un caché derivado de los .md: si está bloqueado (otro proceso lo
+    reconstruye) se reintenta y, si sigue bloqueado, se leen las notas directo
+    del disco. Antes un `database is locked` tumbaba un run concurrente entero."""
+    for intento in range(REINTENTOS_DB):
+        try:
+            return _build_index_con_cache()
+        except sqlite3.OperationalError as e:
+            if not _bloqueada(e):
+                raise
+            time.sleep(0.2 * (intento + 1))
+    return _notas_sin_cache()
+
+
+def _bloqueada(e) -> bool:
+    txt = str(e).lower()
+    return "locked" in txt or "busy" in txt
+
+
+def _notas_sin_cache() -> list[dict]:
+    """Las mismas notas que da el caché, leídas y tokenizadas desde el disco."""
+    notes = []
+    for p in sorted(rutas.WIKI.rglob("*.md")):
+        if p.name.upper() == "INDEX.MD":
+            continue
+        try:
+            e = _index_entry(p, p.stat())
+        except OSError:
+            continue
+        notes.append({"meta": e["meta"], "body": e["body"], "name": e["name"],
+                      "area": e["area"], "path": p, "_tokens": e["tokens"],
+                      "_links": e["links"], "_placeholder": bool(e["placeholder"])})
+    notes.sort(key=lambda n: n["path"].as_posix())
+    return notes
+
+
+def _build_index_con_cache() -> list[dict]:
     con = _db()
+    try:
+        return _cargar(con)
+    finally:
+        con.close()
+
+
+def _cargar(con) -> list[dict]:
     if con.execute("PRAGMA user_version").fetchone()[0] != texto.TOKENIZER_VERSION:
         with con:                      # tokenizador nuevo: tokens cacheados invalidos
             con.execute("DELETE FROM notes")
@@ -137,7 +194,6 @@ def build_index() -> list[dict]:
             "meta": json.loads(meta), "body": body, "name": name, "area": area,
             "path": rutas.WIKI / rel, "_tokens": json.loads(tokens),
             "_links": json.loads(links), "_placeholder": bool(ph)})
-    con.close()
     notes.sort(key=lambda n: n["path"].as_posix())
     return notes
 

@@ -10,16 +10,17 @@ se muestra es lo que paso, no una reconstruccion.
 Ademas: runs/consultas.jsonl (que notas recibio cada consulta: hook, MCP o run)
 y log.md, la bitacora cronologica legible del patron LLM-Wiki.
 
-Capa memory: importa solo rutas, config y sesiones. Escribir un evento nunca
+Capa memory: importa solo rutas, config, sesiones y procesos. Escribir un evento nunca
 tumba a quien lo emite."""
 
 import datetime as dt
 import json
+import os
 import re
 import threading
 import time
 from pathlib import Path
-from soou_core import rutas, sesiones
+from soou_core import procesos, rutas, sesiones
 
 # fases que cierran un run; un run sin cierre y sin señales es "interrumpido"
 SIN_SENALES_S = 180
@@ -53,6 +54,8 @@ def emitir(run_id: str, tipo: str, **datos) -> dict | None:
     if not run_id:
         return None
     fila = {"ts": _ahora(), "run": run_id, "tipo": tipo, **datos}
+    if tipo in ("run_inicio", "reanudado"):
+        fila.setdefault("pid", os.getpid())     # quien corre el run (ver resumen)
     try:
         f = archivo(run_id)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -162,8 +165,11 @@ def resumen(run_id: str, filas: list | None = None, ahora: float | None = None) 
         return r
     r["inicio"] = filas[0]["ts"]
     abierto = False
+    pid = None
     for e in filas:
         t = e.get("tipo")
+        if t in ("run_inicio", "reanudado"):
+            pid = e.get("pid") or pid
         if t in ("lanzado", "run_inicio"):
             for k in ("tarea", "origen", "nivel", "tipo_run"):
                 if e.get(k):
@@ -244,7 +250,13 @@ def resumen(run_id: str, filas: list | None = None, ahora: float | None = None) 
     ultimo = _seg(filas[-1]["ts"])
     fin = _seg(r["fin"]) if r["fin"] else ahora
     r["transcurrido_s"] = int(max(fin - _seg(r["inicio"]), 0))
-    if abierto and ahora - ultimo > SIN_SENALES_S:
+    if abierto and pid and not procesos.vivo(pid):
+        # el proceso de soou que corria el run ya no existe (kill, terminal
+        # cerrada): se sabe al instante, sin esperar SIN_SENALES_S. Su guardian
+        # ya mato al agente (procesos.guardian).
+        r["estado"] = "interrumpido"
+        r["fase"] = "el proceso de soou termino sin cerrar el run"
+    elif abierto and ahora - ultimo > SIN_SENALES_S:
         r["estado"] = "interrumpido"
         r["fase"] = f"sin señales hace {int((ahora - ultimo) // 60)} min (proceso cortado?)"
     return r

@@ -89,6 +89,7 @@ abajo, y eso es lo que mantiene las importaciones sin ciclos.
 | | `texto.py` | Tokenizador, plegado de acentos, el stemmer español/inglés, BM25, TF-IDF, TextRank |
 | | `saneado.py` | Limpieza de bloques inyectados por los clientes y de secretos antes de guardar una sesión |
 | | `contrato.py` | El contrato interno: `TaskRequest`, `TaskResult`, estados, códigos de error, políticas de verificación |
+| | `procesos.py` | Si un proceso vive, matar el árbol de procesos de un agente y el guardián que lo mata si soou muere |
 | | `agentes.py` | Adaptadores de las CLIs, el registro de recetas, el lanzamiento seguro de procesos |
 | | `acp.py` | El cliente ACP v1 mínimo (JSON-RPC por stdio) y su adaptador |
 | | `vigencia.py` | Campos de procedencia y vigencia: reemplazos, el lint de vigencia, la verificación de un run |
