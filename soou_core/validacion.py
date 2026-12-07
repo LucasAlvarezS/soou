@@ -42,7 +42,8 @@ def _correr_validadores(cwd, base, detalle, env):
         w = subprocess.run(["git", "-C", cwd, "diff", "--stat"],
                            capture_output=True, text=True, timeout=20) if base else None
         resumen = (d.stdout.strip() + ("\n" + w.stdout.strip() if w and w.stdout.strip() else ""))
-        checks.append(("git diff", True, (resumen.strip() or "sin cambios")[:400]))
+        checks.append(_con_clase(("git diff", True, (resumen.strip() or "sin cambios")[:400]),
+                                 "basica"))
     except Exception:
         pass
     p = Path(cwd)
@@ -51,29 +52,35 @@ def _correr_validadores(cwd, base, detalle, env):
             c = subprocess.run([sys.executable, "-m", "compileall", "-q", "-x",
                                 r"(node_modules|\.git|\.venv|venv)", "."], cwd=cwd,
                                capture_output=True, text=True, timeout=120, env=env)
-            checks.append(("py compile", c.returncode == 0,
-                           ((c.stdout + c.stderr).strip() or "ok")[:300]))
+            checks.append(_con_clase(("py compile", c.returncode == 0,
+                                      ((c.stdout + c.stderr).strip() or "ok")[:300]), "basica"))
             if c.returncode != 0 and detalle is not None:
                 detalle["py compile"] = (c.stdout + c.stderr).strip()[-SALIDA_FALLO:]
         except Exception as e:
-            checks.append(("py compile", False, str(e)[:200]))
-    for nombre, argv, motivo in _detectar_validadores(cwd):
+            checks.append(_con_clase(("py compile", False, str(e)[:200]), "basica"))
+    for v in _detectar_validadores(cwd):
+        nombre, argv, motivo = v
+        clase = clase_de(v)
+
+        def chequeo(ok, resumen):
+            return _con_clase((nombre, ok, resumen), clase)
         if argv is None:                       # detectado pero no ejecutable aqui
-            checks.append((nombre, None, "no ejecutado: " + motivo))   # None != aprobado
+            checks.append(chequeo(None, "no ejecutado: " + motivo))   # None != aprobado
             continue
         try:
             r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
                                timeout=VALIDATOR_TIMEOUT, encoding="utf-8", errors="replace",
                                env=env)
             salida = (r.stdout + "\n" + r.stderr).strip().splitlines()
-            checks.append((nombre, r.returncode == 0,
-                           (" | ".join(l.strip() for l in salida[-4:] if l.strip()) or "ok")[:400]))
+            checks.append(chequeo(r.returncode == 0,
+                                  (" | ".join(l.strip() for l in salida[-4:] if l.strip())
+                                   or "ok")[:400]))
             if r.returncode != 0 and detalle is not None:
                 detalle[nombre] = "\n".join(salida)[-SALIDA_FALLO:]
         except subprocess.TimeoutExpired:
-            checks.append((nombre, False, f"timeout ({VALIDATOR_TIMEOUT}s)"))
+            checks.append(chequeo(False, f"timeout ({VALIDATOR_TIMEOUT}s)"))
         except Exception as e:
-            checks.append((nombre, False, str(e)[:200]))
+            checks.append(chequeo(False, str(e)[:200]))
     return checks
 
 
@@ -96,18 +103,17 @@ def _entorno_validador() -> dict:
 def _detectar_validadores(cwd) -> list:
     """Tests/lint REALES del proyecto: [(nombre, argv | None, motivo)].
 
-    Orden: lo que declare el repo en .soou.json {"validators": ["cmd", ...]} manda;
-    si no hay, se autodetecta (npm, pytest/unittest, cargo, go, make). Un comando
-    que no se puede correr aca (sin node_modules, sin la herramienta) se reporta
-    como omitido en vez de fallar: el worktree no trae dependencias instaladas."""
+    Orden: lo que declare el repo en .soou.json manda; si no hay, se autodetecta
+    (npm, pytest/unittest, cargo, go, make). Un comando que no se puede correr aca
+    (sin node_modules, sin la herramienta) se reporta como omitido en vez de
+    fallar: el worktree no trae dependencias instaladas.
+
+    Cada validador sale con su clase (clase_de): la autodeteccion sabe que crea, y
+    en .soou.json se declara con "kind" (ver _declarados)."""
     p = Path(cwd)
     decl = p / ".soou.json"
     if decl.exists():
-        try:
-            cmds = json.loads(decl.read_text(encoding="utf-8")).get("validators") or []
-            return [(c, shlex.split(c, posix=os.name != "nt"), "") for c in cmds if c.strip()]
-        except Exception as e:
-            return [(".soou.json", None, f"ilegible ({e})")]
+        return _declarados(decl)
     out = []
     pkg = p / "package.json"
     if pkg.exists():
@@ -158,17 +164,118 @@ def _detectar_validadores(cwd) -> list:
     return out
 
 
-_FUNCIONAL = re.compile(r"\b(tests?|pytest|unittest|check|spec|e2e)\b", re.I)
+# Clases: basica (el diff y que compile), estatica (lint, tipos, formato: miran el
+# codigo sin correrlo) y funcional (pruebas que lo ejecutan). Solo una funcional
+# aprobada demuestra que la tarea funciona, y es lo unico que sella una nota del
+# run como verification: tests_passed. Antes la clase salia del NOMBRE con una
+# regex ("check", "test"...): "ruff check .", "mypy --check-untyped-defs",
+# "prettier --check", "cargo check" o "pytest --collect-only" quedaban como
+# funcionales y una nota sin ninguna prueba corrida llegaba como comprobada.
+BASICAS = ("git diff", "py compile")
+# lo que la autodeteccion crea y corre pruebas de verdad
+FUNCIONALES_AUTO = ("pytest", "unittest", "npm test", "cargo test", "go test", "make test")
+_KINDS = {"functional": "funcional", "funcional": "funcional",
+          "static": "estatica", "estatica": "estatica", "estática": "estatica"}
+# en .soou.json, un comando en texto sin "kind" solo es funcional si es un
+# ejecutor de pruebas conocido; lo demas cuenta como estatico (conservador)
+_EJECUTOR_DE_PRUEBAS = re.compile(
+    r"^(?:(?:python3?|py)(?:\.exe)?\s+-m\s+(?:pytest|unittest)\b|pytest\b|tox\b|nox\b"
+    r"|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|npx\s+(?:jest|vitest|mocha)\b"
+    r"|jest\b|vitest\b|mocha\b|cargo\s+test\b|go\s+test\b|make\s+test\b"
+    r"|dotnet\s+test\b|mvn\s+test\b|(?:\./)?gradlew?\s+test\b|ctest\b"
+    r"|(?:bundle\s+exec\s+)?rspec\b|phpunit\b|mix\s+test\b|deno\s+test\b)", re.I)
+# opciones que listan o comprueban sin correr ninguna prueba
+_NO_CORRE = re.compile(r"(?:^|\s)(?:--collect-only|--co|--list(?:-tests)?|--no-run|--dry-run|"
+                       r"-run=XXX|--listTests|--typecheck)(?:\s|=|$)", re.I)
+
+
+class _ConClase(tuple):
+    """Tupla de siempre ((nombre, ok, resumen) o (nombre, argv, motivo)) que lleva
+    ademas la clase del validador: se desempaqueta igual, y la clase viaja con el
+    validador en vez de adivinarse despues por su nombre."""
+    clase = None
+
+
+def _con_clase(valores, clase: str):
+    t = _ConClase(valores)
+    t.clase = clase
+    return t
+
+
+def clase_de(item) -> str:
+    """Clase de un validador o de su resultado. Sin clase adjunta (resultados
+    armados a mano), solo los nombres que crea la autodeteccion se reconocen;
+    cualquier otro cuenta como estatico."""
+    clase = getattr(item, "clase", None)
+    if clase:
+        return clase
+    return _clase_validador(item[0] if isinstance(item, tuple) else item)
 
 
 def _clase_validador(nombre: str) -> str:
-    """basica: el diff y que compile; estatica: lint y tipos; funcional: pruebas.
-    Solo una prueba funcional aprobada demuestra que la tarea funciona."""
-    if nombre in ("git diff", "py compile"):
+    """Clase por nombre, solo para lo que crea la autodeteccion. Un nombre
+    desconocido es estatico: no se infiere funcionalidad de palabras sueltas."""
+    if nombre in BASICAS:
         return "basica"
-    if nombre in ("npm lint", "npm typecheck"):
-        return "estatica"
-    return "funcional" if _FUNCIONAL.search(nombre) else "estatica"
+    return "funcional" if nombre in FUNCIONALES_AUTO else "estatica"
+
+
+def clase_de_comando(cmd: str) -> str:
+    """Clase de un comando declarado en texto: funcional solo si es un ejecutor
+    de pruebas conocido y no se le pide solo listar o comprobar."""
+    cmd = " ".join(str(cmd).split())
+    if _EJECUTOR_DE_PRUEBAS.match(cmd) and not _NO_CORRE.search(cmd):
+        return "funcional"
+    return "estatica"
+
+
+def _declarados(decl: Path) -> list:
+    """Validadores de .soou.json. Cada uno es un comando en texto o un objeto:
+
+        {"validators": ["pytest",
+                        {"command": "ruff check .", "kind": "static"},
+                        {"command": "./e2e.sh", "kind": "functional", "name": "e2e"}]}
+
+    kind: functional | static (o funcional | estatica). En texto, la clase la da
+    clase_de_comando. Un kind desconocido no se adivina: el validador se reporta
+    como no ejecutado con el motivo."""
+    try:
+        cmds = json.loads(decl.read_text(encoding="utf-8")).get("validators") or []
+    except Exception as e:
+        return [_con_clase((".soou.json", None, f"ilegible ({e})"), "estatica")]
+    out = []
+    for i, c in enumerate(cmds):
+        if isinstance(c, dict):
+            cmd = str(c.get("command") or "").strip()
+            nombre = str(c.get("name") or cmd).strip()
+            kind = str(c.get("kind") or "").strip().lower()
+            if not cmd:
+                out.append(_con_clase((f".soou.json validators[{i}]", None, "sin command"),
+                                      "estatica"))
+                continue
+            if kind and kind not in _KINDS:
+                out.append(_con_clase((nombre, None, f"kind desconocido '{c.get('kind')}' "
+                                       "(usa functional o static)"), "estatica"))
+                continue
+            clase = _KINDS[kind] if kind else clase_de_comando(cmd)
+        else:
+            cmd = nombre = str(c).strip()
+            if not cmd:
+                continue
+            clase = clase_de_comando(cmd)
+        out.append(_con_clase((nombre, partir_comando(cmd), ""), clase))
+    return out
+
+
+def partir_comando(cmd: str) -> list:
+    """argv de un comando declarado en texto. En Windows, shlex con posix=False
+    respeta las barras de las rutas pero deja las comillas pegadas a cada parte:
+    '"C:/Python/python.exe" -c "print(1)"' se lanzaba con las comillas dentro y
+    fallaba. Se quitan las que envuelven una parte entera."""
+    if os.name != "nt":
+        return shlex.split(cmd)
+    partes = shlex.split(cmd, posix=False)
+    return [x[1:-1] if len(x) >= 2 and x[0] == x[-1] and x[0] in "\"'" else x for x in partes]
 
 
 def _verificacion_de_validadores(resultados) -> tuple:
@@ -187,7 +294,7 @@ def _verificacion_de_validadores(resultados) -> tuple:
     detalle = "; ".join(partes)
     if malos:
         return "fallo", "no (fallaron: " + ", ".join(malos) + (("; " + detalle) if detalle else "") + ")"
-    if any(_clase_validador(n) == "funcional" for n in aprob):
+    if any(clase_de(r) == "funcional" for r in resultados if r[1] is True):
         return "funcional", "si (" + detalle + ")"
     if not resultados:
         return "sin_verificacion_funcional", "no (no hay validadores para este repositorio)"
@@ -267,9 +374,10 @@ def _validar_y_reparar(wt_path, base, tarea, nivel, run_id, autor, cfg, checkpoi
 
 
 def _imprimir_validadores(resultados):
-    for name, vok, brief in resultados:
+    for r in resultados:
+        name, vok, brief = r
         marca = {True: "OK   ", False: "FALLO", None: "NO EJ"}[vok]
-        print(f"  {marca} {name} [{_clase_validador(name)}]: {brief}")
+        print(f"  {marca} {name} [{clase_de(r)}]: {brief}")
 
 
 _AVISO_VEREDICTO = {

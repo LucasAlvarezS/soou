@@ -346,7 +346,18 @@ of `agents --conformance` pass. Other ACP agents have not been verified.
 5. **Validate.** The project's own checks run on the worktree: what `.soou.json`
    declares under `validators`, or else what soou detects (npm scripts,
    pytest/unittest, cargo, go, make), plus the diff and a Python compile. The
-   verdict follows from them (see below).
+   verdict follows from them (see below). Only a functional check, one that
+   runs the code, can mark the run `tests_passed`; lint, types and formatting
+   are static. soou knows the class of what it detects. What you declare says
+   it with `kind`; a plain command counts as functional only when it is a known
+   test runner (pytest, unittest, `npm test`, `cargo test`, `go test`, jest,
+   vitest...) and never with `--collect-only`. Anything else is static:
+
+   ```json
+   {"validators": ["pytest",
+                   {"command": "ruff check .", "kind": "static"},
+                   {"command": "./e2e.sh", "kind": "functional", "name": "e2e"}]}
+   ```
 6. **Hand back.** The work stays committed on its `soou/run-*` branch for you to
    merge or discard. The run is captured into the brain as a candidate, with its
    verification: `tests_passed` only when a functional test passed.

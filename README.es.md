@@ -351,7 +351,19 @@ Otros agentes ACP no se verificaron.
 5. **Validar.** Sobre el worktree corren las comprobaciones del propio proyecto:
    lo que declare `.soou.json` en `validators` o, si no hay, lo que soou detecta
    (scripts de npm, pytest/unittest, cargo, go, make), más el diff y una
-   compilación de Python. El veredicto sale de ellas (ver abajo).
+   compilación de Python. El veredicto sale de ellas (ver abajo). Solo una
+   comprobación funcional, que ejecuta el código, puede marcar el run
+   `tests_passed`; lint, tipos y formato son estáticos. soou conoce la clase de
+   lo que detecta. Lo que declares la dice con `kind`; un comando en texto solo
+   cuenta como funcional si es un ejecutor de pruebas conocido (pytest,
+   unittest, `npm test`, `cargo test`, `go test`, jest, vitest...) y nunca con
+   `--collect-only`. Todo lo demás es estático:
+
+   ```json
+   {"validators": ["pytest",
+                   {"command": "ruff check .", "kind": "static"},
+                   {"command": "./e2e.sh", "kind": "functional", "name": "e2e"}]}
+   ```
 6. **Entregar.** El trabajo queda commiteado en su rama `soou/run-*` para que lo
    mezcles o lo descartes. El run se captura en el cerebro como candidato, con su
    verificación: `tests_passed` solo si pasó un test funcional.
