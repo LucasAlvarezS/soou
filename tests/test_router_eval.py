@@ -75,6 +75,21 @@ class RiesgoPorAccion(unittest.TestCase):
                   "sube los cambios directo a main", "revierte el último commit en main"):
             self.assertTrue(router.riesgo_de(q), q)
 
+    def test_borrar_codigo_no_es_borrar_datos(self):
+        """El benchmark de orquestacion mando a opus 'elimina el estado global' y
+        'con texto vacio o invalido': editar codigo en el worktree no es destruir."""
+        for q in ("refactoriza inventario.py y elimina el estado global",
+                  "con texto vacío o inválido lanza ValueError",
+                  "si la lista está vacía devuelve None",
+                  "borra los comentarios viejos de main.py",
+                  "elimina el código muerto del módulo de pagos"):
+            self.assertFalse(router.riesgo_de(q), q)
+        for q in ("elimina la tabla de usuarios", "borra el código de producción",
+                  "elimina la función de login", "vacía la cola de mensajes",
+                  "sube los cambios directo a main",
+                  "agrega un test. después borra la carpeta runs"):
+            self.assertTrue(router.riesgo_de(q), q)
+
     def test_que_relativo_no_es_pregunta(self):
         self.assertTrue(router.riesgo_de("necesito que borres las sesiones archivadas"))
         self.assertFalse(router.riesgo_de("qué pasa si borro las sesiones archivadas"))

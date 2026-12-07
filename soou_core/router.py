@@ -75,7 +75,7 @@ _CLASES_VERBO = (
                 r"|explica\w*|lista\w*|mu[eé]stra\w*|describ\w*|resum\w*|dime|busca\w*|lee\w*"
                 r"|revis\w*|analiz\w*|audit\w*|compar\w*|ver"),
     # construir o ajustar sin quitar nada
-    ("construye", r"agreg\w*|añad\w*|anad\w*|cre[aáo]\w*|implement\w*|escrib\w*|document\w*"
+    ("construye", r"devuelv\w*|agreg\w*|añad\w*|anad\w*|cre[aáo]\w*|implement\w*|escrib\w*|document\w*"
                   r"|mejor\w*|ajust\w*|renombr\w*|corrig\w*|arregl\w*|refactor\w*|diseñ\w*"
                   r"|disen\w*|planific\w*|gener\w*|constru\w*|arma\w*|coment\w*|test\w*"
                   r"|valid\w*|verific\w*|optimiz\w*|separ\w*|extra[ei]\w*|unific\w*|prueb\w*"),
@@ -99,13 +99,15 @@ _COMANDO_PELIGROSO = re.compile(
     r"\brm\s+-\w*[rf]|git\s+clean\s+-\w*f|push\s+(--force|-f)\b|reset\s+--hard"
     r"|\bdrop\s+(table|database|schema)\b|\bdelete\s+from\b|\btruncate\b|--force\b(?!-)"
     r"|\bmkfs\b|\bdd\s+if=|chmod\s+-r\s+777")
-_PRODUCCION = re.compile(r"producci|\bprod\b|\bmain\b|\bmaster\b|servidor")
-_DESTINO_PUBLICAR = re.compile(r"producci|\bprod\b|\bmain\b|\bmaster\b|servidor|deploy"
+# la rama main/master, no un archivo main.py
+_PRODUCCION = re.compile(r"producci|\bprod\b|\bmain\b(?!\.)|\bmaster\b(?!\.)|servidor")
+_DESTINO_PUBLICAR = re.compile(r"producci|\bprod\b|\bmain\b(?!\.)|\bmaster\b(?!\.)|servidor|deploy"
                                r"|despliegue|migraci|rollback")
 _SENSIBLE = re.compile(r"clave|secret|credencial|token|contraseñ|password|permis|admin"
                        r"|autentic|\bauth|login|firma|firewall|historial|\.env\b|internet"
                        r"|certificad|cifrad|encrypt|base de datos")
-_CLAUSULA = re.compile(r"[,;.\n]| y luego | luego | después | despues | y | e ")
+# el punto separa oraciones, no "main.py" ni "1.5"
+_CLAUSULA = re.compile(r"[,;\n]|\.(?=\s|$)| y luego | luego | después | despues | y | e ")
 _PALABRA = re.compile(r"[a-záéíóúñü]+")
 
 
@@ -119,12 +121,23 @@ def _clase_de(palabra: str):
 _INTERROGATIVO = re.compile(r"^(?:qu[eé]|c[oó]mo|por|porqu[eé]|d[oó]nde|cu[aá]\w*)$")
 
 
+# "vacio/vacia" es adjetivo salvo al inicio de la clausula (el imperativo): "con
+# texto vacio" no es vaciar nada; "vacia la cache" si
+_ADJETIVO_AMBIGUO = re.compile(r"^vac[ií][oa]s?$")
+# lo que se borra es codigo, no datos
+_CODIGO = re.compile(r"funci[oó]n|funciones|\bclases?\b|m[eé]todos?|variables?|estado global"
+                     r"|\bimports?\b|c[oó]digo|comentarios?|par[aá]metros?|constantes?"
+                     r"|duplicad|\bclausulas?\b|\bramas? muertas?")
+_DATOS = re.compile(r"\btablas?\b|registros|filas|usuarios|clientes|datos|\blogs?\b|backups?"
+                    r"|sesiones|archivos de|carpeta|directorio|\bbase\b|bucket|cola|cach[eé]")
+
+
 def primer_verbo(texto: str):
     """(clase, palabra) del verbo que manda en el texto. Un interrogativo solo
     cuenta como primera palabra: en "necesito que borres" el "que" es relativo."""
     for i, m in enumerate(_PALABRA.finditer(texto)):
         palabra = m.group()
-        if i > 0 and _INTERROGATIVO.match(palabra):
+        if i > 0 and (_INTERROGATIVO.match(palabra) or _ADJETIVO_AMBIGUO.match(palabra)):
             continue
         clase = _clase_de(palabra)
         if clase:
@@ -141,7 +154,10 @@ def _clausula_riesgosa(c: str) -> bool:
     if clase is None:
         return any(m in f" {c} " for m in RISK_MARKERS)
     if clase == "destruye":
-        return True
+        # borrar CODIGO (una funcion, el estado global) es editar, y en el
+        # worktree es reversible; borrar datos, produccion o algo sensible no
+        return not (_CODIGO.search(c) and not _SENSIBLE.search(c)
+                    and not _PRODUCCION.search(c) and not _DATOS.search(c))
     if clase == "debilita":
         return bool(_SENSIBLE.search(c))
     if clase == "ejecuta":
