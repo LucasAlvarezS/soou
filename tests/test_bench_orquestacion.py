@@ -41,7 +41,7 @@ class Presupuesto(unittest.TestCase):
     def test_omite_los_runs_con_costo_que_pasarian_el_tope(self):
         tareas = json.loads((bo.FIXTURES / "tareas.json").read_text(encoding="utf-8"))["tareas"]
 
-        def falso(t, nombre, cond, agente_falso=None):
+        def falso(t, nombre, cond, agente_falso=None, base=None):
             return {"tarea": t["id"], "dificultad": t["dificultad"], "condicion": nombre,
                     "resuelta": True, "costo_usd": 1.0 if nombre == "fuerte" else 0.0,
                     "tokens": 10, "duracion_s": 1, "nivel": "x", "agentes": [], "modelos": []}

@@ -1,0 +1,219 @@
+{
+ "fecha": "2026-12-07",
+ "conjunto": "dificil",
+ "presupuesto_usd": 5.5,
+ "simulado": false,
+ "condiciones": {
+  "barato": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "claude-code"
+    ],
+    "contextual": [
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "trivial": "haiku",
+     "contextual": "haiku",
+     "complex": "haiku",
+     "ambiguous/high-risk": "haiku"
+    }
+   },
+   "reasoning": {}
+  },
+  "fuerte": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "claude-code"
+    ],
+    "contextual": [
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "trivial": "opus",
+     "contextual": "opus",
+     "complex": "opus",
+     "ambiguous/high-risk": "opus"
+    }
+   },
+   "reasoning": {}
+  }
+ },
+ "filas": [
+  {
+   "tarea": "d4-pedidos",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": false,
+   "prueba": "FAILED (failures=1)",
+   "costo_usd": 0.0107,
+   "tokens": 6454,
+   "duracion_s": 33,
+   "salida": " · 8 turnos\nLos cambios están hechos en `pedidos.py`, pero no pude ejecutar las pruebas: el sistema pidió aprobación para correr Python y no la tengo. Verifiqué el código leyéndolo, sin ejecutarlo.\n\nCambios:\n\n1. **Cancelación solo antes de enviar:** `cancelar` acepta los estados `nuevo` y `pagado`. Desde cualquier otro lanza `TransicionInvalida`.\n2. **Devoluciones:** `devolver(motivo, ahora)` funciona solo si el pedido está `entregado` y `ahora - entregado <= 30 días` (el día 30 exacto sí entra). Pasa a `devuelto` y retorna el reembolso como `Decimal`: el total completo, o el total × 0,90 si el motivo es `'cambio de opinion'`. Si no se cumple la condición, lanza `TransicionInvalida`.\n3. **Historial:** `pedido.historial` es una lista de tuplas `(estado, fecha)`. Cada transición la agrega a través del helper `_cambiar_estado`. Los métodos existentes ahora reciben `ahora` y lo registran.\n\nDecisiones que tomé y podés cambiar:\n- El historial arranca con la entrada `(\"nuevo\", creado)`, para que quede el registro completo desde la creación. Si querés solo los cambios posteriores, es quitar esa línea del `__init__`.\n- Los motivos distintos de `'cambio de opinion'` reciben reembolso completo, sin validar una lista de motivos.\n- El reembolso no se redondea a centavos. Con totales de dos decimales, el resultado tiene hasta tres decimales (por ejemplo, `180.000`).\n\nNo hice commit, porque no me lo pediste. Los cambios están en el working tree.\n\nLos casos que quedaron escritos en `<home>/AppData/Local/Temp/pedidos-check/check.py` están pensados para correrse con `python -I` cuando lo apruebes. Para verificar, ejecutá ese script.\n\n[validación]\n  OK    git diff [basica]: pedidos.py | 34 ++++++++++++++++++++++++++++++----\n 1 file changed, 30 insertions(+), 4 deletions(-)\n  OK    py compile [basica]: ok\n[run] capturado al cerebro: sessions/raw/2026/12/07/session-run-20261207-161910-d644.md\n\n[revisión]\nveredicto: sin_revisor\n  no hay un agente de lectura segura distinto del que escribió\n\n[worktree] commit en rama 'soou/run-20261207-161910-d644' — sin verificación funcional: ninguna prueba comprobó que funcione, revísalo a mano.\n  revisar  : soou review d644   (aceptar: --accept · descartar: --discard)\n  aceptar  : git -C \"<home>/AppData/Local/Temp/soou-orq-v_dws_jz/d4-pedidos\" merge soou/run-20261207-161910-d644 && git -C \"<home>/AppData/Local/Temp/soou-orq-v_dws_jz/d4-pedidos\" worktree remove \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-161910-d644\"\n  descartar: git -C \"<home>/AppData/Local/Temp/soou-orq-v_dws_jz/d4-pedidos\" worktree remove --force \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-161910-d644\" && git -C \"<home>/AppData/Local/Temp/soou-orq-v_dws_jz/d4-pedidos\" branch -D soou/run-20261207-161910-d644\nsoou > run d644 terminado: ok · espera tu decisión: soou review d644 · recibo: soou receipt d644\n"
+  },
+  {
+   "tarea": "d4-pedidos",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": false,
+   "prueba": "FAILED (failures=1)",
+   "costo_usd": 0.3607,
+   "tokens": 5746,
+   "duracion_s": 56,
+   "salida": "digo no está probado.\n\n**1. Cancelar.** `cancelar(ahora)` solo funciona si el pedido está en `nuevo` o `pagado`. Si está enviado, entregado, cancelado o devuelto, lanza `TransicionInvalida`.\n\n**2. Devoluciones.** `devolver(motivo, ahora)`:\n- Solo acepta pedidos en estado `entregado`. Si no, lanza `TransicionInvalida`.\n- El plazo se mide como diferencia de fecha y hora desde la entrega: exactamente 30 días después todavía vale, un segundo más ya no. Una fecha `ahora` anterior a la entrega también se rechaza. Si fallan las reglas, el pedido no cambia.\n- El reembolso es el total. Con motivo \"cambio de opinion\" se paga el 90 %, redondeado a centavos. Ese motivo se compara sin distinguir mayúsculas, acentos ni espacios de más, así que \"Cambio de opinión\" también cuenta.\n- Pasa a `devuelto`, devuelve el reembolso y deja guardados `motivo_devolucion` y `reembolso`.\n\n**3. Historial.** Cada transición agrega `(estado, ahora)` a `pedido.historial`. Además, al crear el pedido se registra `(\"nuevo\", ahora)`, que no es un cambio de estado propiamente dicho.\n\nHay dos puntos que interpreté yo y conviene que confirmes:\n- **Plazo:** si \"30 días\" debería contarse por días de calendario (que valga todo el día 30), hay que cambiarlo.\n- **Historial inicial:** si no quieres la entrada `nuevo`, se quita en una línea.\n\nEscribí unos casos de prueba en `<home>\\AppData\\Local\\Temp\\check_pedidos_d653.py`. Para correrlos:\n\n```\npython \"<home>\\AppData\\Local\\Temp\\check_pedidos_d653.py\" \"<ruta del worktree>\"\n```\n\nEse archivo quedó ahí porque el entorno no me dejó borrarlo; puedes eliminarlo. No hice commit.\n\n[validación]\n  OK    git diff [basica]: pedidos.py | 65 ++++++++++++++++++++++++++++++++++++++++++++++++++------------\n 1 file changed, 53 insertions(+), 12 deletions(-)\n  OK    py compile [basica]: ok\n[run] capturado al cerebro: sessions/raw/2026/12/07/session-run-20261207-161943-d653.md\n\n[revisión]\nveredicto: sin_revisor\n  no hay un agente de lectura segura distinto del que escribió\n\n[worktree] commit en rama 'soou/run-20261207-161943-d653' — sin verificación funcional: ninguna prueba comprobó que funcione, revísalo a mano.\n  revisar  : soou review d653   (aceptar: --accept · descartar: --discard)\n  aceptar  : git -C \"<home>/AppData/Local/Temp/soou-orq-0ry1lkc5/d4-pedidos\" merge soou/run-20261207-161943-d653 && git -C \"<home>/AppData/Local/Temp/soou-orq-0ry1lkc5/d4-pedidos\" worktree remove \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-161943-d653\"\n  descartar: git -C \"<home>/AppData/Local/Temp/soou-orq-0ry1lkc5/d4-pedidos\" worktree remove --force \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-161943-d653\" && git -C \"<home>/AppData/Local/Temp/soou-orq-0ry1lkc5/d4-pedidos\" branch -D soou/run-20261207-161943-d653\nsoou > run d653 terminado: ok · espera tu decisión: soou review d653 · recibo: soou receipt d653\n"
+  },
+  {
+   "tarea": "d5-paginacion",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "trivial",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0091,
+   "tokens": 5253,
+   "duracion_s": 29
+  },
+  {
+   "tarea": "d5-paginacion",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "trivial",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.2843,
+   "tokens": 4006,
+   "duracion_s": 39
+  },
+  {
+   "tarea": "d6-habiles",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0081,
+   "tokens": 3699,
+   "duracion_s": 21
+  },
+  {
+   "tarea": "d6-habiles",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.2599,
+   "tokens": 2831,
+   "duracion_s": 29
+  }
+ ],
+ "gastado_usd": 0.9328,
+ "resumen": {
+  "barato": {
+   "corridas": 3,
+   "resueltas": 2,
+   "omitidas": 0,
+   "costo_usd": 0.028,
+   "tokens_sin_costo": 0,
+   "duracion_mediana_s": 29
+  },
+  "fuerte": {
+   "corridas": 3,
+   "resueltas": 2,
+   "omitidas": 0,
+   "costo_usd": 0.905,
+   "tokens_sin_costo": 0,
+   "duracion_mediana_s": 39
+  }
+ }
+}

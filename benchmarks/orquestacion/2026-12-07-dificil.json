@@ -1,0 +1,534 @@
+{
+ "fecha": "2026-12-07",
+ "conjunto": "dificil",
+ "presupuesto_usd": 7.76,
+ "simulado": false,
+ "condiciones": {
+  "auto": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    },
+    {
+     "name": "codex",
+     "type": "codex"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "codex",
+     "claude-code"
+    ],
+    "contextual": [
+     "codex",
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code",
+     "codex"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code",
+     "codex"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "distill": "haiku",
+     "trivial": "sonnet",
+     "contextual": "sonnet",
+     "complex": "opus",
+     "ambiguous/high-risk": "opus"
+    },
+    "codex": {
+     "distill": "gpt-5.6-luna",
+     "trivial": "gpt-5.6-luna",
+     "contextual": "gpt-5.6-luna",
+     "complex": "gpt-5.6-sol",
+     "ambiguous/high-risk": "gpt-5.6-sol"
+    }
+   },
+   "reasoning": {
+    "codex": {
+     "distill": "low",
+     "trivial": "low",
+     "contextual": "low",
+     "complex": "high",
+     "ambiguous/high-risk": "high"
+    }
+   }
+  },
+  "barato": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "claude-code"
+    ],
+    "contextual": [
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "trivial": "haiku",
+     "contextual": "haiku",
+     "complex": "haiku",
+     "ambiguous/high-risk": "haiku"
+    }
+   },
+   "reasoning": {}
+  },
+  "fuerte": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "claude-code"
+    ],
+    "contextual": [
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "trivial": "opus",
+     "contextual": "opus",
+     "complex": "opus",
+     "ambiguous/high-risk": "opus"
+    }
+   },
+   "reasoning": {}
+  }
+ },
+ "filas": [
+  {
+   "tarea": "d1-tienda",
+   "dificultad": "dificil",
+   "condicion": "auto",
+   "nivel": "contextual",
+   "agentes": [
+    "codex"
+   ],
+   "modelos": [
+    "gpt-5.6-luna"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 77
+  },
+  {
+   "tarea": "d1-tienda",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0111,
+   "tokens": 5924,
+   "duracion_s": 36
+  },
+  {
+   "tarea": "d1-tienda",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.2677,
+   "tokens": 3204,
+   "duracion_s": 31
+  },
+  {
+   "tarea": "d2-confini",
+   "dificultad": "dificil",
+   "condicion": "auto",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code",
+    "codex"
+   ],
+   "modelos": [
+    "gpt-5.6-sol",
+    "opus"
+   ],
+   "intentos": 4,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.5659,
+   "tokens": 7912,
+   "duracion_s": 232
+  },
+  {
+   "tarea": "d2-confini",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0111,
+   "tokens": 8360,
+   "duracion_s": 41
+  },
+  {
+   "tarea": "d2-confini",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.3697,
+   "tokens": 6437,
+   "duracion_s": 61
+  },
+  {
+   "tarea": "d3-memo",
+   "dificultad": "dificil",
+   "condicion": "auto",
+   "nivel": "contextual",
+   "agentes": [
+    "codex"
+   ],
+   "modelos": [
+    "gpt-5.6-luna"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 131
+  },
+  {
+   "tarea": "d3-memo",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.017,
+   "tokens": 13712,
+   "duracion_s": 68
+  },
+  {
+   "tarea": "d3-memo",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.3354,
+   "tokens": 5169,
+   "duracion_s": 52
+  },
+  {
+   "tarea": "d4-pedidos",
+   "dificultad": "dificil",
+   "condicion": "auto",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code",
+    "codex"
+   ],
+   "modelos": [
+    "gpt-5.6-sol",
+    "opus"
+   ],
+   "intentos": 3,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": false,
+   "prueba": "FAILED (failures=1)",
+   "costo_usd": 0.1385,
+   "tokens": 107,
+   "duracion_s": 104,
+   "salida": "\n   | La revisión estática confirma que las transiciones inválidas no modifican ni el estado ni el historial, y que el límite acepta exactamente 30 días pero rechaza \n   | exec\n   | 14         self.historial = [(self.estado, ahora)]\n   | 18         self.historial.append((estado, ahora))\n   | 37         if self.estado not in (\"nuevo\", \"pagado\"):\n   | 41     def devolver(self, motivo, ahora):\n   | 46         if not timedelta(0) <= tiempo_desde_entrega <= timedelta(days=30):\n   | codex\n   | - Añadido `devolver(motivo, ahora)` para entregas de hasta 30 días inclusive.\n   | - Reembolso total, o 90% para `\"cambio de opinion\"`.\n   | - Historial registra el estado inicial y cada transición como `(estado, fecha)`.\n   | - Toda transición inválida lanza `TransicionInvalida`.\n   | No pude ejecutar pruebas porque este entorno no tiene un intérprete Python disponible.\n   [ok] codex · 1m35s\nActualizado [pedidos.py](<tmp>\\runs\\d4-pedidos--soou-run-20261207-134325-c4d6\\pedidos.py):\n\n- Cancelación permitida solo en `nuevo` o `pagado`.\n- Añadido `devolver(motivo, ahora)` para entregas de hasta 30 días inclusive.\n- Reembolso total, o 90% para `\"cambio de opinion\"`.\n- Historial registra el estado inicial y cada transición como `(estado, fecha)`.\n- Toda transición inválida lanza `TransicionInvalida`.\n\nNo pude ejecutar pruebas porque este entorno no tiene un intérprete Python disponible.\n\n\n[validación]\n  OK    git diff [basica]: pedidos.py | 29 +++++++++++++++++++++++++----\n 1 file changed, 25 insertions(+), 4 deletions(-)\n  OK    py compile [basica]: ok\n[run] capturado al cerebro: sessions/raw/2026/12/07/session-run-20261207-134325-c4d6.md\n\n[revisión]\n   | You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n   [x] claude-code · 2s · 0 in / 0 out tokens · $0.0000 · 1 turnos · el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\nveredicto: sin_revisor\n  el revisor no completó\n\n[worktree] commit en rama 'soou/run-20261207-134325-c4d6' — sin verificación funcional: ninguna prueba comprobó que funcione, revísalo a mano.\n  revisar  : soou review c4d6   (aceptar: --accept · descartar: --discard)\n  aceptar  : git -C \"<home>/AppData/Local/Temp/soou-orq-xitp8w57/d4-pedidos\" merge soou/run-20261207-134325-c4d6 && git -C \"<home>/AppData/Local/Temp/soou-orq-xitp8w57/d4-pedidos\" worktree remove \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-134325-c4d6\"\n  descartar: git -C \"<home>/AppData/Local/Temp/soou-orq-xitp8w57/d4-pedidos\" worktree remove --force \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-134325-c4d6\" && git -C \"<home>/AppData/Local/Temp/soou-orq-xitp8w57/d4-pedidos\" branch -D soou/run-20261207-134325-c4d6\nsoou > run c4d6 terminado: ok · espera tu decisión: soou review c4d6 · recibo: soou receipt c4d6\n"
+  },
+  {
+   "tarea": "d4-pedidos",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "fallo",
+   "veredicto": null,
+   "resuelta": false,
+   "prueba": "sin worktree: el run no dejo cambios",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 4,
+   "salida": "[run] perfil: single  ·  nivel: ambiguous/high-risk  ·  flujo: Brain → plan → multi-agent  (fan-out + verificación · alto riesgo)\n[run] routing (eje costo): preferido -> claude-code (modelo haiku)  ·  fallback -> —\nsoou > orquestando «En pedidos.py: (1) hoy se puede cancelar un pedido ya enviado o entreg…» · nivel ambiguous/high-risk · claude-code·haiku · escribe en worktree aparte · run d4df\n[run] id run-20261207-134510-d4df  ·  en vivo: soou watch d4df  ·  recibo: soou receipt d4df\n[run] worktree aparte: rama soou/run-20261207-134510-d4df\n[run] -> claude-code (modelo haiku) (write=True)…\n   | You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n   [x] claude-code · 2s · 0 in / 0 out tokens · $0.0000 · 1 turnos · el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n[aviso] claude-code no sirvio: el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires) (You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)); fallback al siguiente…\n[run] worktree descartado (el agente no completó).\n[error] todos los agentes fallaron.\nsoou > run d4df terminado: fallo (todos los agentes fallaron) · recibo: soou receipt d4df\n"
+  },
+  {
+   "tarea": "d4-pedidos",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "fallo",
+   "veredicto": null,
+   "resuelta": false,
+   "prueba": "sin worktree: el run no dejo cambios",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 3,
+   "salida": "[run] perfil: single  ·  nivel: ambiguous/high-risk  ·  flujo: Brain → plan → multi-agent  (fan-out + verificación · alto riesgo)\n[run] routing (eje costo): preferido -> claude-code (modelo opus)  ·  fallback -> —\nsoou > orquestando «En pedidos.py: (1) hoy se puede cancelar un pedido ya enviado o entreg…» · nivel ambiguous/high-risk · claude-code·opus · escribe en worktree aparte · run 1470\n[run] id run-20261207-134513-1470  ·  en vivo: soou watch 1470  ·  recibo: soou receipt 1470\n[run] worktree aparte: rama soou/run-20261207-134513-1470\n[run] -> claude-code (modelo opus) (write=True)…\n   | You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n   [x] claude-code · 2s · 0 in / 0 out tokens · $0.0000 · 1 turnos · el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n[aviso] claude-code no sirvio: el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires) (You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)); fallback al siguiente…\n[run] worktree descartado (el agente no completó).\n[error] todos los agentes fallaron.\nsoou > run 1470 terminado: fallo (todos los agentes fallaron) · recibo: soou receipt 1470\n"
+  },
+  {
+   "tarea": "d5-paginacion",
+   "dificultad": "dificil",
+   "condicion": "auto",
+   "nivel": "trivial",
+   "agentes": [
+    "codex"
+   ],
+   "modelos": [
+    "gpt-5.6-luna"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 78
+  },
+  {
+   "tarea": "d5-paginacion",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "trivial",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "fallo",
+   "veredicto": null,
+   "resuelta": false,
+   "prueba": "sin worktree: el run no dejo cambios",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 3,
+   "salida": "[run] perfil: single  ·  nivel: trivial  ·  flujo: single agent  (directo, sin cerebro)\n[run] routing (eje costo): preferido -> claude-code (modelo haiku)  ·  fallback -> —\nsoou > orquestando «listar() en api.py pagina con desplazamiento: si se insertan filas ent…» · nivel trivial · claude-code·haiku · escribe en worktree aparte · run 06ab\n[run] id run-20261207-134635-06ab  ·  en vivo: soou watch 06ab  ·  recibo: soou receipt 06ab\n[run] worktree aparte: rama soou/run-20261207-134635-06ab\n[run] -> claude-code (modelo haiku) (write=True)…\n   | You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n   [x] claude-code · 2s · 0 in / 0 out tokens · $0.0000 · 1 turnos · el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n[aviso] claude-code no sirvio: el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires) (You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)); fallback al siguiente…\n[run] worktree descartado (el agente no completó).\n[error] todos los agentes fallaron.\nsoou > run 06ab terminado: fallo (todos los agentes fallaron) · recibo: soou receipt 06ab\n"
+  },
+  {
+   "tarea": "d5-paginacion",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "trivial",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "fallo",
+   "veredicto": null,
+   "resuelta": false,
+   "prueba": "sin worktree: el run no dejo cambios",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 3,
+   "salida": "[run] perfil: single  ·  nivel: trivial  ·  flujo: single agent  (directo, sin cerebro)\n[run] routing (eje costo): preferido -> claude-code (modelo opus)  ·  fallback -> —\nsoou > orquestando «listar() en api.py pagina con desplazamiento: si se insertan filas ent…» · nivel trivial · claude-code·opus · escribe en worktree aparte · run 1ab2\n[run] id run-20261207-134638-1ab2  ·  en vivo: soou watch 1ab2  ·  recibo: soou receipt 1ab2\n[run] worktree aparte: rama soou/run-20261207-134638-1ab2\n[run] -> claude-code (modelo opus) (write=True)…\n   | You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n   [x] claude-code · 2s · 0 in / 0 out tokens · $0.0000 · 1 turnos · el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n[aviso] claude-code no sirvio: el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires) (You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)); fallback al siguiente…\n[run] worktree descartado (el agente no completó).\n[error] todos los agentes fallaron.\nsoou > run 1ab2 terminado: fallo (todos los agentes fallaron) · recibo: soou receipt 1ab2\n"
+  },
+  {
+   "tarea": "d6-habiles",
+   "dificultad": "dificil",
+   "condicion": "auto",
+   "nivel": "contextual",
+   "agentes": [
+    "codex"
+   ],
+   "modelos": [
+    "gpt-5.6-luna"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 86
+  },
+  {
+   "tarea": "d6-habiles",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "fallo",
+   "veredicto": null,
+   "resuelta": false,
+   "prueba": "sin worktree: el run no dejo cambios",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 3,
+   "salida": "[run] perfil: single  ·  nivel: contextual  ·  flujo: Brain → single agent  (contexto del cerebro + 1 agente)\n[run] routing (eje costo): preferido -> claude-code (modelo haiku)  ·  fallback -> —\nsoou > orquestando «dias_habiles en fechas.py cuenta mal en algunos casos (por ejemplo, en…» · nivel contextual · claude-code·haiku · escribe en worktree aparte · run 52e5\n[run] id run-20261207-134808-52e5  ·  en vivo: soou watch 52e5  ·  recibo: soou receipt 52e5\n[run] worktree aparte: rama soou/run-20261207-134808-52e5\n[run] -> claude-code (modelo haiku) (write=True)…\n   | You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n   [x] claude-code · 2s · 0 in / 0 out tokens · $0.0000 · 1 turnos · el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n[aviso] claude-code no sirvio: el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires) (You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)); fallback al siguiente…\n[run] worktree descartado (el agente no completó).\n[error] todos los agentes fallaron.\nsoou > run 52e5 terminado: fallo (todos los agentes fallaron) · recibo: soou receipt 52e5\n"
+  },
+  {
+   "tarea": "d6-habiles",
+   "dificultad": "dificil",
+   "condicion": "fuerte",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "opus"
+   ],
+   "intentos": 1,
+   "estado": "fallo",
+   "veredicto": null,
+   "resuelta": false,
+   "prueba": "sin worktree: el run no dejo cambios",
+   "costo_usd": 0.0,
+   "tokens": 0,
+   "duracion_s": 3,
+   "salida": "[run] perfil: single  ·  nivel: contextual  ·  flujo: Brain → single agent  (contexto del cerebro + 1 agente)\n[run] routing (eje costo): preferido -> claude-code (modelo opus)  ·  fallback -> —\nsoou > orquestando «dias_habiles en fechas.py cuenta mal en algunos casos (por ejemplo, en…» · nivel contextual · claude-code·opus · escribe en worktree aparte · run b01e\n[run] id run-20261207-134811-b01e  ·  en vivo: soou watch b01e  ·  recibo: soou receipt b01e\n[run] worktree aparte: rama soou/run-20261207-134811-b01e\n[run] -> claude-code (modelo opus) (write=True)…\n   | You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n   [x] claude-code · 2s · 0 in / 0 out tokens · $0.0000 · 1 turnos · el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)\n[aviso] claude-code no sirvio: el agente termino con error: You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires) (You've hit your 5-hour limit · resets 2:40pm (America/Argentina/Buenos_Aires)); fallback al siguiente…\n[run] worktree descartado (el agente no completó).\n[error] todos los agentes fallaron.\nsoou > run b01e terminado: fallo (todos los agentes fallaron) · recibo: soou receipt b01e\n"
+  }
+ ],
+ "gastado_usd": 1.7164,
+ "resumen": {
+  "auto": {
+   "corridas": 6,
+   "resueltas": 5,
+   "omitidas": 0,
+   "costo_usd": 0.704,
+   "tokens_sin_costo": 0,
+   "duracion_mediana_s": 95.0
+  },
+  "barato": {
+   "corridas": 6,
+   "resueltas": 3,
+   "omitidas": 0,
+   "costo_usd": 0.039,
+   "tokens_sin_costo": 0,
+   "duracion_mediana_s": 20.0
+  },
+  "fuerte": {
+   "corridas": 6,
+   "resueltas": 3,
+   "omitidas": 0,
+   "costo_usd": 0.973,
+   "tokens_sin_costo": 0,
+   "duracion_mediana_s": 17.0
+  }
+ }
+}

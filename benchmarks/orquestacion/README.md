@@ -58,3 +58,56 @@ fails and falls back.
 
 Tasks hard enough that the cheap model fails: several files, a real bug to find,
 code to understand before changing it. And more than one repetition.
+
+## 2026-12-07, hard set (`--set dificil`), spent 3.18 USD
+
+6 tasks in `tests/fixtures/orquestacion-dificil/`, each one asks to understand
+existing code or find bugs before changing it:
+
+- `d1-tienda`: wrong cart totals (quantity discount and rounding cents);
+- `d2-confini`: section inheritance and interpolation in an INI parser, with
+  cycles and missing references as errors;
+- `d3-memo`: a memoizing decorator that mixes up equivalent calls;
+- `d4-pedidos`: a state machine for orders (no cancelling after shipping) plus
+  returns within 30 days;
+- `d5-paginacion`: offset pagination to cursor pagination;
+- `d6-habiles`: business days counted wrong around weekends.
+
+The hidden tests were checked beforehand with reference solutions. One
+repetition per cell, except `d4` cheap (two).
+
+| Task | auto | cheap (haiku) | strong (opus) |
+|---|---|---|---|
+| d1 tienda | R | R | R |
+| d2 confini | R | R | R |
+| d3 memo | R | R | R |
+| d4 pedidos | **R** (dual: Claude Code + Codex, 4 attempts, 0.52 USD) | no (0 of 2) | **no** (0.36 USD) |
+| d5 paginacion | R (Codex) | R | R |
+| d6 habiles | R (Codex) | R | R |
+| **Solved** | **6/6** | **5/6** | **5/6** |
+
+Raw results:
+
+- `2026-12-07-dificil.json`: the first pass. Rows d1 to d3 are valid, and so are
+  the Codex rows of d5 and d6 (auto). **Every Claude Code row from d4 on is
+  invalid**: the account hit its 5-hour usage limit, and those runs failed in
+  about 3 seconds without doing anything.
+- `2026-12-07-dificil-repeticion.json`: d4 again in auto and cheap. A third run
+  (strong) and d5 and d6 were cut when the machine ran low on memory.
+- `2026-12-07-dificil-barato-fuerte-repeticion.json`: d4 strong, a second d4
+  cheap, and d5 and d6 in cheap and strong.
+
+### What it shows
+
+- **d4 is the only task that tells the conditions apart, and what separated them
+  was the orchestration, not the model.** opus alone failed it, like haiku. auto
+  classified it as high risk, ran it in the two-agent mode with Codex and opus,
+  and solved it after 4 attempts. One task, one sample: a signal, not a result.
+- **soou never knew whether a task was done.** All 18 valid runs ended with the
+  verdict `sin_verificacion_funcional`: the toy repos declare no functional
+  validator, so "solved" comes only from the hidden test. In d4, opus finished
+  with `estado: ok` while the hidden test failed. With a validator declared in
+  `.soou.json`, soou could have seen the failure and repaired it with one agent.
+  Measuring that (the same set with validators) is the next comparison.
+- Cost: cheap 0.03 USD for 5 of 6; strong 0.91 USD for 5 of 6 (counting only
+  its valid runs); auto 0.52 USD of Claude Code plus Codex quota for 6 of 6.

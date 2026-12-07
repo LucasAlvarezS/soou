@@ -1298,6 +1298,10 @@ def main():
                    help="eleccion automatica de agente contra barato/fuerte a mano (agentes reales)")
     p.add_argument("--presupuesto", type=float, metavar="USD",
                    help="con --orquestacion: tope de costo informado")
+    p.add_argument("--set", choices=("basico", "dificil"),
+                   help="con --orquestacion: conjunto de tareas (def: basico)")
+    p.add_argument("--tarea", action="append", metavar="ID",
+                   help="con --orquestacion: solo esa tarea (repetible)")
     p.add_argument("--solo", action="append", metavar="CONDICION",
                    help="con --orquestacion: solo esa condicion (auto, barato, fuerte; repetible)")
     p.add_argument("--barato", metavar="AGENTE:MODELO",

@@ -34,6 +34,10 @@ All notable changes to this project are documented here. The format follows
   tests, with real agents and a cap on reported cost. First run: every working
   condition solved 8 of 8, so the tasks are too easy to tell them apart; soou
   overpaid on two tasks it wrongly called high risk (`benchmarks/orquestacion/`).
+  `--set dificil` adds 6 tasks that need reading existing code or finding bugs;
+  `--tarea ID` repeats single tasks (for example, runs invalidated by a usage
+  limit). On that set auto solved 6 of 6, cheap and strong 5 of 6: the task
+  they missed was solved by the two-agent mode, not by a stronger model.
 - `soou eval --historial` reports success, error codes, duration and cost per
   mode from your traces, and for write runs the validation, repairs, review and
   your accept or discard decision. Benchmarks are kept apart from real use, and

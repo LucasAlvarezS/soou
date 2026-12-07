@@ -834,8 +834,10 @@ Lo que todavía no está, y conviene saber antes de adoptarlo:
 - La elección automática de agente se comparó con elegir a mano solo en tareas
   lo bastante fáciles para el modelo más barato: las tres condiciones
   resolvieron 8 de 8, así que muestra que soou pagó de más, no que el routing
-  aporte valor (`benchmarks/orquestacion/`). Faltan tareas más difíciles y
-  repeticiones.
+  aporte valor (`benchmarks/orquestacion/`). En un set más difícil de 6 tareas,
+  auto resolvió 6 y las otras dos condiciones 5; la diferencia es una tarea y una
+  muestra, y vino del modo de dos agentes. Faltan repeticiones, y una corrida con
+  validadores funcionales declarados, que los repos de juguete no tienen.
 - La escritura fuera del worktree se detecta solo dentro de tu repo, y no se
   impide. Las instrucciones inyectadas en notas se mitigan, no se resuelven. Para
   trabajo en el que no confías, usa un contenedor o una máquina virtual.

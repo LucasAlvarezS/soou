@@ -1,0 +1,180 @@
+{
+ "fecha": "2026-12-07",
+ "conjunto": "dificil",
+ "presupuesto_usd": 6.03,
+ "simulado": false,
+ "condiciones": {
+  "auto": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    },
+    {
+     "name": "codex",
+     "type": "codex"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "codex",
+     "claude-code"
+    ],
+    "contextual": [
+     "codex",
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code",
+     "codex"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code",
+     "codex"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "distill": "haiku",
+     "trivial": "sonnet",
+     "contextual": "sonnet",
+     "complex": "opus",
+     "ambiguous/high-risk": "opus"
+    },
+    "codex": {
+     "distill": "gpt-5.6-luna",
+     "trivial": "gpt-5.6-luna",
+     "contextual": "gpt-5.6-luna",
+     "complex": "gpt-5.6-sol",
+     "ambiguous/high-risk": "gpt-5.6-sol"
+    }
+   },
+   "reasoning": {
+    "codex": {
+     "distill": "low",
+     "trivial": "low",
+     "contextual": "low",
+     "complex": "high",
+     "ambiguous/high-risk": "high"
+    }
+   }
+  },
+  "barato": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "claude-code"
+    ],
+    "contextual": [
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "trivial": "haiku",
+     "contextual": "haiku",
+     "complex": "haiku",
+     "ambiguous/high-risk": "haiku"
+    }
+   },
+   "reasoning": {}
+  },
+  "fuerte": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "claude-code"
+    ],
+    "contextual": [
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "trivial": "opus",
+     "contextual": "opus",
+     "complex": "opus",
+     "ambiguous/high-risk": "opus"
+    }
+   },
+   "reasoning": {}
+  }
+ },
+ "filas": [
+  {
+   "tarea": "d4-pedidos",
+   "dificultad": "dificil",
+   "condicion": "auto",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code",
+    "codex"
+   ],
+   "modelos": [
+    "gpt-5.6-sol",
+    "opus"
+   ],
+   "intentos": 4,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.5212,
+   "tokens": 6318,
+   "duracion_s": 106
+  },
+  {
+   "tarea": "d4-pedidos",
+   "dificultad": "dificil",
+   "condicion": "barato",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": false,
+   "prueba": "FAILED (failures=1)",
+   "costo_usd": 0.0081,
+   "tokens": 4366,
+   "duracion_s": 25,
+   "salida": "p\\soou-orq-i3bquwsw\\runs\\d4-pedidos--soou-run-20261207-144338-0e3d\\pedidos.py\n   | [Bash] python -I -c \"\nfrom datetime import datetime, timedelta\nfrom decimal import Decimal\nfrom pedidos import Pedido, Transici\n   | Hice los tres cambios en `pedidos.py`, pero no pude ejecutar ninguna prueba: el comando de Python para verificar el comportamiento requirió aprobación y no lo e\n   [ok] claude-code · 23s · 173.9k in / 4.4k out tokens · $0.0081 · 5 turnos\nHice los tres cambios en `pedidos.py`, pero no pude ejecutar ninguna prueba: el comando de Python para verificar el comportamiento requirió aprobación y no lo ejecuté. La verificación fue solo por lectura del código. No hice commit.\n\n- **Cancelar:** `cancelar` ahora solo funciona en `nuevo` o `pagado`. En cualquier otro estado lanza `TransicionInvalida`.\n- **Devolver:** `devolver(motivo, ahora)` requiere estado `entregado` y que `ahora` no supere `entregado + 30 días` (el día 30 exacto sigue permitido). Pasa el pedido a `devuelto` y devuelve el reembolso: el total completo, o el total menos 10 % si el motivo es `'cambio de opinion'`.\n- **Historial:** `pedido.historial` es una lista de tuplas `(estado, fecha)`. Cada transición la agrega mediante un helper `_cambiar`.\n\nDecisiones que tomé y conviene revisar:\n- El historial arranca con `(\"nuevo\", ahora)` al crear el pedido, porque la creación también fija un estado.\n- El reembolso con descuento se redondea a centavos (`ROUND_HALF_UP`). Sin redondeo quedarían fracciones de centavo, por ejemplo 33.33 × 0.9 = 29.997.\n- `entregado` se inicializa en `None` en el constructor.\n- Los métodos ya recibían `ahora`, así que no cambié sus firmas.\n\n[validación]\n  OK    git diff [basica]: pedidos.py | 36 +++++++++++++++++++++++++++++++-----\n 1 file changed, 31 insertions(+), 5 deletions(-)\n  OK    py compile [basica]: ok\n[run] capturado al cerebro: sessions/raw/2026/12/07/session-run-20261207-144338-0e3d.md\n\n[revisión]\nveredicto: sin_revisor\n  no hay un agente de lectura segura distinto del que escribió\n\n[worktree] commit en rama 'soou/run-20261207-144338-0e3d' — sin verificación funcional: ninguna prueba comprobó que funcione, revísalo a mano.\n  revisar  : soou review 0e3d   (aceptar: --accept · descartar: --discard)\n  aceptar  : git -C \"<home>/AppData/Local/Temp/soou-orq-i3bquwsw/d4-pedidos\" merge soou/run-20261207-144338-0e3d && git -C \"<home>/AppData/Local/Temp/soou-orq-i3bquwsw/d4-pedidos\" worktree remove \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-144338-0e3d\"\n  descartar: git -C \"<home>/AppData/Local/Temp/soou-orq-i3bquwsw/d4-pedidos\" worktree remove --force \"<tmp>\\runs\\d4-pedidos--soou-run-20261207-144338-0e3d\" && git -C \"<home>/AppData/Local/Temp/soou-orq-i3bquwsw/d4-pedidos\" branch -D soou/run-20261207-144338-0e3d\nsoou > run 0e3d terminado: ok · espera tu decisión: soou review 0e3d · recibo: soou receipt 0e3d\n"
+  }
+ ],
+ "gastado_usd": 0.5293
+}

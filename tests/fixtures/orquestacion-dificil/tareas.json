@@ -1,0 +1,35 @@
+{
+ "_nota": "Set dificil del benchmark de orquestacion: cada tarea exige entender codigo existente o encontrar errores. Repo de juguete + test oculto copiado DESPUES de que el agente termina. Fijadas antes de medir.",
+ "tareas": [
+  {
+   "id": "d1-tienda",
+   "dificultad": "dificil",
+   "prompt": "Un cliente reporto que el total del carrito sale mal: compro 3 unidades de 9.99 y no recibio el descuento por cantidad, y en otros pedidos los centavos no cuadran. Encuentra y corrige los errores del paquete tienda segun las reglas del README."
+  },
+  {
+   "id": "d2-confini",
+   "dificultad": "dificil",
+   "prompt": "Extiende confini.cargar con herencia de secciones e interpolacion. Herencia: una cabecera [hija : madre] hace que hija herede las claves de madre y pueda sobrescribirlas; la herencia se puede encadenar y la madre puede estar definida despues de la hija en el texto. Interpolacion: en un valor, ${seccion.clave} se reemplaza por ese valor y ${clave} por una clave de la misma seccion (ya con la herencia resuelta); los valores interpolados pueden a su vez interpolar. Una referencia a una clave o seccion inexistente, una herencia de una seccion inexistente o un ciclo (de herencia o de interpolacion) lanzan ValueError. Sin estas construcciones, el comportamiento actual no cambia."
+  },
+  {
+   "id": "d3-memo",
+   "dificultad": "dificil",
+   "prompt": "El decorador memoizar de memo.py devuelve resultados equivocados. Corrigelo: llamadas equivalentes segun la firma de la funcion comparten resultado (f(1, 2), f(1, b=2) y f(b=2, a=1) son la misma llamada, y un argumento omitido equivale a su valor por defecto); llamadas distintas nunca comparten resultado; si algun argumento no es hasheable (una lista, un dict) la llamada se ejecuta sin cachear y sin error. Expone envoltura.cache_clear() y los contadores envoltura.aciertos y envoltura.fallos, y conserva el nombre y el docstring de la funcion."
+  },
+  {
+   "id": "d4-pedidos",
+   "dificultad": "dificil",
+   "prompt": "En pedidos.py: (1) hoy se puede cancelar un pedido ya enviado o entregado; corrigelo: solo se cancela antes de enviar. (2) Agrega devoluciones: un pedido entregado pasa a 'devuelto' con devolver(motivo, ahora), solo si ahora esta dentro de los 30 dias (inclusive) desde la entrega; devuelve el reembolso, que es el total salvo con motivo 'cambio de opinion', que descuenta 10 por ciento. (3) Cada cambio de estado queda en pedido.historial como (estado, fecha). Todas las transiciones invalidas lanzan TransicionInvalida. Los metodos existentes reciben `ahora` (datetime) como argumento."
+  },
+  {
+   "id": "d5-paginacion",
+   "dificultad": "dificil",
+   "prompt": "listar() en api.py pagina con desplazamiento: si se insertan filas entre una pagina y la siguiente, el cliente ve filas repetidas o se salta otras. Cambialo a paginacion por cursor: listar(db, cursor=None, limite=20) devuelve (filas, siguiente_cursor), con las filas ordenadas por (creado, id) de mas antigua a mas nueva; siguiente_cursor es None cuando no hay mas. Un cliente que recorre todas las paginas ve cada fila que existia al empezar exactamente una vez, aunque se inserten filas nuevas en el medio. Un cursor invalido o un limite menor a 1 lanzan ValueError. El cursor es opaco (un str)."
+  },
+  {
+   "id": "d6-habiles",
+   "dificultad": "dificil",
+   "prompt": "dias_habiles en fechas.py cuenta mal en algunos casos (por ejemplo, entre el viernes 2026-01-02 y el lunes 2026-01-05 deberia dar 2). Corrigelo segun su docstring."
+  }
+ ]
+}

@@ -818,7 +818,10 @@ Not there yet, and worth knowing before you adopt it:
 - The automatic agent choice has been compared with choosing by hand only on
   tasks easy enough for the cheapest model: all three conditions solved 8 of 8,
   so it shows that soou overpaid, not that routing adds value
-  (`benchmarks/orquestacion/`). Harder tasks and repetitions are pending.
+  (`benchmarks/orquestacion/`). On a harder set of 6 tasks, auto solved 6 and
+  the other two conditions 5; the difference is one task and one sample, and it
+  came from the two-agent mode. Repetitions are pending, and so is a run with
+  functional validators declared, which the toy repos lack.
 - Writes outside the worktree are detected only inside your repo, and not
   prevented. Injected instructions in notes are mitigated, not solved. For
   untrusted work, use a container or a virtual machine.

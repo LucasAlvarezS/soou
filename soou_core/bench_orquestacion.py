@@ -37,6 +37,9 @@ from pathlib import Path
 from soou_core import config, router, rutas
 
 FIXTURES = rutas.CODE_DIR / "tests" / "fixtures" / "orquestacion"
+# conjuntos de tareas: el basico (funciones sueltas) y el dificil (entender
+# codigo existente o encontrar errores en varios archivos)
+CONJUNTOS = {"basico": FIXTURES, "dificil": FIXTURES.parent / "orquestacion-dificil"}
 RESULTADOS = rutas.CODE_DIR / "benchmarks" / "orquestacion"
 SOOU = rutas.CODE_DIR / "soou.py"
 NIVELES = ("trivial", "contextual", "complex", "ambiguous/high-risk")
@@ -85,10 +88,10 @@ def _agente_previsto(cond: dict, prompt: str) -> str:
     return cond["routing"][nivel][0]
 
 
-def _montar(tarea: dict, cond: dict, agente_falso: Path | None):
+def _montar(tarea: dict, cond: dict, agente_falso: Path | None, base: Path = FIXTURES):
     home = Path(tempfile.mkdtemp(prefix="soou-orq-"))
     repo = home / tarea["id"]
-    shutil.copytree(FIXTURES / tarea["id"] / "repo", repo)
+    shutil.copytree(base / tarea["id"] / "repo", repo)
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True)
     git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
     git("add", "-A"); git("commit", "-qm", "base")
@@ -104,8 +107,9 @@ def _montar(tarea: dict, cond: dict, agente_falso: Path | None):
     return home, repo, env
 
 
-def correr_una(tarea: dict, nombre: str, cond: dict, agente_falso=None) -> dict:
-    home, repo, env = _montar(tarea, cond, agente_falso)
+def correr_una(tarea: dict, nombre: str, cond: dict, agente_falso=None,
+               base: Path = FIXTURES) -> dict:
+    home, repo, env = _montar(tarea, cond, agente_falso, base)
     t0 = time.time()
     try:
         r = subprocess.run([sys.executable, str(SOOU), "run", "--write", tarea["prompt"]],
@@ -127,7 +131,7 @@ def correr_una(tarea: dict, nombre: str, cond: dict, agente_falso=None) -> dict:
     resuelta, detalle = False, "sin worktree: el run no dejo cambios"
     wt = fin.get("wt")
     if wt and Path(wt).is_dir():
-        shutil.copy(FIXTURES / tarea["id"] / "test_oculto.py", Path(wt) / "test_oculto.py")
+        shutil.copy(base / tarea["id"] / "test_oculto.py", Path(wt) / "test_oculto.py")
         t = subprocess.run([sys.executable, "-m", "unittest", "test_oculto"], cwd=wt,
                            capture_output=True, text=True, timeout=120)
         resuelta = t.returncode == 0
@@ -158,14 +162,19 @@ def _anonimo(texto: str, home: Path) -> str:
 
 def evaluar(presupuesto: float, simular: bool = False, guardar: Path | None = None,
             avisar=print, solo: list | None = None, barato: str | None = None,
-            fuerte: str | None = None) -> dict:
-    tareas = json.loads((FIXTURES / "tareas.json").read_text(encoding="utf-8"))["tareas"]
+            fuerte: str | None = None, conjunto: str = "basico",
+            solo_tareas: list | None = None) -> dict:
+    base = CONJUNTOS[conjunto]
+    tareas = json.loads((base / "tareas.json").read_text(encoding="utf-8"))["tareas"]
+    if solo_tareas:                       # repetir corridas puntuales (p.ej. invalidadas)
+        tareas = [t for t in tareas if t["id"] in solo_tareas]
     conds = condiciones(config.load_config(), barato, fuerte)
     if solo:
         conds = {k: v for k, v in conds.items() if k in solo}
     falso = rutas.CODE_DIR / "tests" / "fixtures" / "adversarial" / "agente.py" if simular else None
     filas, gastado, peor = [], 0.0, PEOR_INICIAL
-    informe = {"fecha": time.strftime("%Y-%m-%d"), "presupuesto_usd": presupuesto,
+    informe = {"fecha": time.strftime("%Y-%m-%d"), "conjunto": conjunto,
+               "presupuesto_usd": presupuesto,
                "simulado": simular, "condiciones": conds, "filas": filas}
     for t in tareas:
         for nombre, cond in conds.items():
@@ -177,7 +186,7 @@ def evaluar(presupuesto: float, simular: bool = False, guardar: Path | None = No
                        f"{peor:.2f} posibles pasaria {presupuesto} USD")
                 continue
             avisar(f"[corre] {t['id']} · {nombre} · {agente}")
-            f = correr_una(t, nombre, cond, falso)
+            f = correr_una(t, nombre, cond, falso, base)
             filas.append(f)
             gastado += f["costo_usd"]
             if f["costo_usd"] > peor:
@@ -236,15 +245,19 @@ def cmd_eval_orquestacion(args):
         print("[eval] falta --presupuesto USD (tope de lo que puede gastar el agente con costo).")
         return
     if not simular and not getattr(args, "si", False):
-        r = input(f"Corre 8 tareas x 3 condiciones con agentes reales (tope {presupuesto} USD "
+        r = input(f"Corre el set {getattr(args, 'set', None) or 'basico'} x 3 condiciones con agentes reales (tope {presupuesto} USD "
                   "en Claude Code; Codex consume tu cupo). Seguir? [s/N] ")
         if r.strip().lower() not in ("s", "si", "y"):
             return
     solo = getattr(args, "solo", None)
-    sufijo = ("-" + "-".join(solo)) if solo else ""
+    conjunto = getattr(args, "set", None) or "basico"
+    solo_tareas = getattr(args, "tarea", None)
+    sufijo = (("" if conjunto == "basico" else f"-{conjunto}") + (("-" + "-".join(solo)) if solo else "")
+              + ("-repeticion" if solo_tareas else ""))
     destino = None if simular else RESULTADOS / f"{time.strftime('%Y-%m-%d')}{sufijo}.json"
     inf = evaluar(presupuesto, simular, destino, solo=solo,
-                  barato=getattr(args, "barato", None), fuerte=getattr(args, "fuerte", None))
+                  barato=getattr(args, "barato", None), fuerte=getattr(args, "fuerte", None),
+                  conjunto=conjunto, solo_tareas=solo_tareas)
     imprimir(inf)
     if destino:
         print(f"\n[eval] guardado en {destino.relative_to(rutas.CODE_DIR).as_posix()}")
