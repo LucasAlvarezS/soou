@@ -60,6 +60,14 @@ class Vivo(Base):
         for raro in (None, 0, -1, "x"):
             self.assertFalse(procesos.vivo(raro))
 
+    @unittest.skipIf(os.name == "nt", "los zombies son de POSIX")
+    def test_un_hijo_terminado_sin_recoger_no_esta_vivo(self):
+        """POSIX: el hijo termino pero nadie hizo wait: es un zombie y os.kill(pid, 0)
+        lo daba por vivo. El guardian esperaba para siempre (CI colgada)."""
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        self.assertTrue(_esperar(lambda: not procesos.vivo(p.pid), 10))
+        p.wait()
+
     def test_consultar_no_mata(self):
         """En Windows os.kill(pid, 0) TERMINA el proceso: vivo() no debe usarlo."""
         p = subprocess.Popen(self.argv)

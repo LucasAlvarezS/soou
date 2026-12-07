@@ -52,7 +52,29 @@ def vivo(pid) -> bool:
         return True
     except OSError:
         return False
-    return True
+    return not _zombie(pid)
+
+
+def _zombie(pid: int) -> bool:
+    """POSIX: un proceso que termino sigue existiendo como zombie hasta que su
+    padre lo recoge, y os.kill(pid, 0) lo da por vivo. Si es hijo nuestro, se
+    recoge aqui; si no, en Linux se mira su estado en /proc. Sin esto, el
+    guardian esperaba para siempre a un hijo ya terminado (la CI de Linux y
+    macOS se colgaba en test_el_guardian_sale_solo_cuando_el_agente_termina)."""
+    try:
+        recogido, _ = os.waitpid(pid, os.WNOHANG)
+        if recogido == pid:
+            return True
+    except ChildProcessError:
+        pass                                    # no es hijo nuestro
+    except OSError:
+        pass
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            estado = f.read().rsplit(b")", 1)[-1].split()[0]
+        return estado == b"Z"
+    except (OSError, IndexError):
+        return False
 
 
 def matar_arbol(pid) -> None:
