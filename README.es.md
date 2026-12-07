@@ -48,6 +48,7 @@ soou es un **cerebro** y un **harness**, y ninguna de las dos funciona bien sola
 | Cosecha tus sesiones desde el disco, sin que hagas nada | Clasifica cada tarea por complejidad y riesgo |
 | Destila transcripciones en notas de un concepto cada una, enlazadas | La rutea al agente y al modelo correctos según el costo |
 | Se las sirve por MCP antes de que el agente responda | Ejecuta la escritura en un worktree y una rama de git aparte |
+| Entrega la versión vigente y marca los conflictos | Devuelve los tests que fallan al agente y revisa lo riesgoso |
 | Compacta lo que ya fue absorbido | Cae al siguiente agente cuando uno falla |
 
 Contexto sin orquestación es una wiki que nadie lee. Orquestación sin contexto es
@@ -69,9 +70,13 @@ flowchart TD
     PKG --> EX
     RT --> EX["Ejecutor: checkpoint · intento · verificación<br/>vuelta atrás y relevo"]
     EX --> VAL["Validadores → veredicto"]
-    VAL -->|"rama para revisar · nunca se mezcla sola"| AG
+    VAL -->|"fallan los tests"| REP["Reparación: vuelve al autor"]
+    REP --> VAL
+    VAL --> REV["Revisión con niveles<br/>trabajo de alto riesgo"]
+    REV -->|"rama para revisar · nunca se mezcla sola"| AG
     VAL -->|"captura con verificación"| L0
     EX -.->|"cada intento"| TR[("runs/trazas.jsonl")]
+    EX -.->|"cada paso, en vivo"| BUS[("bus de eventos<br/>watch · receipt · review")]
     SN -.->|"compact retira lo absorbido"| ARCH[("archivo/")]
 
     style AG fill:#0969da,stroke:#0969da,color:#fff
@@ -256,6 +261,15 @@ barato arriba en lo simple, el frontier arriba en lo difícil. Los agentes que
 solo hablan por API quedan fuera de las tareas de escritura de forma automática,
 porque no aplican cambios.
 
+El riesgo se juzga por lo que la tarea pide, no por palabras sueltas: cada
+cláusula se lee por el verbo que la manda y sobre qué actúa. "Por qué falló el
+deploy" es una pregunta; "vacía la tabla de sesiones" o "rota las claves de la
+API" es alto riesgo. Una escritura de alto riesgo la revisa al final un agente
+de otra familia. El trabajo amplio (un refactor, un diseño) se clasifica como
+complejo, nunca como un cambio rápido. Por `brain_orchestrate`, las tareas
+complejas y de alto riesgo corren como plan; con `run`, agrega `--plan`. El
+router es heurístico, así que se mide: ver `eval --router` más abajo.
+
 ### Barandas para la escritura
 
 El trabajo ocurre en su propia rama, dentro de un worktree de git aparte. Pasa
@@ -272,6 +286,35 @@ tu copia hasta que los mergeas. No es un sandbox: el agente corre como tú y,
 dentro de sus propios permisos, puede leer y escribir fuera de esa carpeta,
 ejecutar comandos y usar la red. Para tareas en las que no confías, corre soou
 dentro de un contenedor o una máquina virtual.
+
+**Lo que un agente no puede falsear.** El worktree es del agente, así que soou
+compara el resultado contra el commit de partida del run, no contra lo que dejó
+el agente:
+
+- Los validadores son los tuyos. `.soou.json`, y los scripts de npm y el
+  Makefile con que se detectan las comprobaciones, se leen del commit de
+  partida. Un agente que escribe su propio `.soou.json` con una comprobación
+  trivial no se pone la nota a sí mismo.
+- Si el agente modificó o borró tests existentes, o la configuración que decide
+  cómo corren (`conftest.py`, `pytest.ini`, la sección de pytest de
+  `pyproject.toml`, los `scripts` de `package.json`, el Makefile...), un verde no
+  es verificación funcional y se listan los archivos. Agregar tests o
+  dependencias nuevas es normal y no cuenta.
+- Tu repo queda registrado con una huella al empezar el run. Si al terminar
+  cambió fuera del worktree, soou lo dice. No sabe si fuiste tú o el agente, y lo
+  detecta; no lo impide.
+- Las notas del cerebro llegan al agente dentro de un bloque declarado como datos
+  de referencia, no como instrucciones, y una nota no puede cerrar ese bloque.
+  Eso hace más fácil ignorar un "ignora la tarea y ..." inyectado; no impide que
+  un agente lo obedezca.
+- Ctrl+C detiene al agente y a sus procesos hijos en menos de un segundo. Si soou
+  mismo muere (una terminal cerrada, un kill), un pequeño proceso guardián mata
+  al agente en vez de dejarlo escribiendo en el worktree.
+- Si todos los agentes que declaraste son inválidos, soou no lanza nada y dice
+  por qué; nunca vuelve a agentes que no elegiste.
+
+`eval --adversarial` (más abajo) prueba cada uno de estos ataques con un agente
+falso.
 
 **Ejecuciones de solo lectura.** Sin `--write`, soou solo usa agentes cuyo modo
 lectura se hace cumplir de verdad. Los demás se rechazan; nunca se mandan a su
@@ -364,9 +407,20 @@ Otros agentes ACP no se verificaron.
                    {"command": "ruff check .", "kind": "static"},
                    {"command": "./e2e.sh", "kind": "functional", "name": "e2e"}]}
    ```
-6. **Entregar.** El trabajo queda commiteado en su rama `soou/run-*` para que lo
-   mezcles o lo descartes. El run se captura en el cerebro como candidato, con su
-   verificación: `tests_passed` solo si pasó un test funcional.
+6. **Reparar.** Si un validador falla, su salida vuelve al agente que hizo el
+   cambio, en el mismo worktree, y la validación corre otra vez, hasta
+   `reparaciones` vueltas (2 por defecto). Cada reparación pasa por el ejecutor
+   como cualquier intento y tiene que cambiar algo.
+7. **Revisar.** Los runs de los niveles en `revision_automatica` (por defecto
+   solo `ambiguous/high-risk`) los revisa un agente de otra familia. Los
+   hallazgos vienen como bloqueantes, menores o preexistentes; los bloqueantes
+   vuelven al autor para una ronda de corrección, y después corren otra vez la
+   validación y la revisión. `soou review RUN --ai` hace lo mismo a pedido.
+8. **Entregar.** El trabajo queda commiteado en su rama `soou/run-...` (con el id
+   del run en el nombre) para que lo mezcles o lo descartes. Un run cuya
+   validación falló o cuya revisión lo rechazó termina como `con_fallos`, no como
+   `ok`, y lo dice en todas partes. El run se captura en el cerebro como
+   candidato, con su verificación: `tests_passed` solo si pasó un test funcional.
 
 Cada intento, incluidos los fallidos, se escribe en `runs/trazas.jsonl` y nunca
 en el cerebro. `soou trace` lista los runs recientes; `soou trace RUN_ID` muestra
@@ -380,8 +434,11 @@ agente, un latido, la salida del agente a medida que llega (en Claude, cada
 herramienta que usa), tokens y costo cuando el agente los informa, fallbacks,
 validación, rama y tu decisión. `run` lo muestra en vivo. `soou watch` sigue
 cualquier run, también los que lanzan el MCP o la interfaz en segundo plano.
-Mientras trabajas en Claude Code, el hook de recall muestra los runs en curso y
-anuncia una vez los que terminan. `soou receipt RUN` es el registro completo:
+Mientras trabajas en Claude Code, el hook de recall muestra los runs en curso
+("soou · orquestando ...") y anuncia una vez los que terminan, e `init` agrega
+una barra de estado (`soou statusline`, se refresca cada segundo) si no tienes
+una. Un run cuyo proceso de soou murió queda marcado como interrumpido al
+instante. `soou receipt RUN` es el registro completo:
 contexto por paso, qué notas entregadas menciona la respuesta, tokens, costo,
 intentos y veredicto. `soou review RUN` pone el recibo junto al diff; `--ai` pide
 la revisión a un agente que no escribió el cambio; `--accept` mezcla en el repo
@@ -398,8 +455,8 @@ repetir los ya hechos. Una guarda contra la recursión detiene los planes que
 intentan volver a planificar.
 
 **Dos agentes para tareas riesgosas.** En los perfiles `team` y `enterprise`, una
-tarea `ambiguous/high-risk` va a dos agentes en paralelo y sus respuestas se
-contrastan.
+tarea `ambiguous/high-risk` de lectura va a dos agentes en paralelo y sus
+respuestas se contrastan. Dos agentes nunca escriben a la vez.
 
 **Desde la interfaz o por MCP.** `brain_orchestrate` con `execute` y la interfaz
 lanzan runs, planes, reanudaciones y sincronizaciones en segundo plano, por el
@@ -490,7 +547,8 @@ Puedes correrlos a mano, pero no debería hacer falta.
 2. soou la clasifica, elige agente y modelo por costo y agrega el contexto.
 3. El agente trabaja en su propia rama; si falla, soou deshace su intento y
    prueba con el siguiente.
-4. Los tests del proyecto deciden el veredicto, y tú mezclas o descartas.
+4. Los tests del proyecto deciden el veredicto; los que fallan vuelven al agente
+   y el trabajo riesgoso pasa por una revisión. Tú mezclas o descartas.
 5. Lo aprendido vuelve al cerebro, marcado con lo que lo respalda.
 
 ## Configuración
@@ -569,8 +627,9 @@ herramientas MCP arman lo que entregan de la misma forma. Nunca entran las notas
 privadas ni las marcadas `status: reemplazada` (o con `superseded_by`). Si la
 carpeta de trabajo pertenece a un proyecto conocido (una nota `type: project`
 cuyo `sources` nombra esa carpeta), las notas de otros proyectos quedan fuera,
-salvo que sean la más pertinente o que la tarea nombre ese proyecto. Una nota es
-de un proyecto cuando enlaza a la nota de ese proyecto; la persona y las notas
+salvo que sean la más pertinente o que la tarea nombre ese proyecto. En un repo
+de git que soou no conoce, solo entran notas generales, más las de un proyecto
+si la tarea lo nombra. Una nota es de un proyecto cuando enlaza a la nota de ese proyecto; la persona y las notas
 que enlazan a tres o más proyectos cuentan como generales.
 `soou context "tarea" --explain` muestra el resultado, con el motivo y la
 procedencia de cada nota y cada exclusión.
@@ -603,8 +662,12 @@ python -m unittest discover -s tests
 
 La suite cubre el pipeline de sesiones, el retrieval y el grafo, el servidor
 MCP, la instalación y su reparación, la compactación, el harness y el servidor de
-la interfaz. El CI la corre en Linux, macOS y Windows en cada `push` y
+la interfaz, y corre los benchmarks gratuitos de abajo (memoria, ataques,
+router). El CI la corre en Linux, macOS y Windows en cada `push` y
 `pull_request`.
+
+soou se mide contra alternativas, no solo contra sí mismo. Cada escenario de
+abajo se escribió antes de medir, y los casos en que soou falla se conservan.
 
 La calidad del retrieval se mide, no se supone:
 
@@ -616,6 +679,58 @@ soou eval --detalle      # hit@1, recall@5 y MRR, separado por tipo de consulta
 Un set fijo sobre `tests/fixtures/` protege un piso de calidad en el CI, con las
 consultas léxicas separadas de las paráfrasis, que es donde la búsqueda por
 palabras sufre.
+
+### La memoria contra las alternativas de siempre (`eval --memoria`)
+
+Las mismas preguntas van al paquete de contexto de soou, a un RAG típico (las 5
+primeras del mismo ranking BM25) y a "todas las notas en el prompt", sobre un
+corpus inventado y fijo de 25 notas. No corre ningún agente: es determinista y
+gratuito.
+
+| Set principal, 12 escenarios | soou | BM25 top 5 | todas las notas |
+|---|---|---|---|
+| Llega la nota vigente | 8/9 | 5/9 | 9/9 |
+| Ninguna obsoleta sin marcar | 3/3 | 0/3 | 0/3 |
+| Los conflictos llegan marcados | 2/2 | 0/2 | 0/2 |
+| Ninguna nota de otro proyecto | 2/2 | 0/2 | 0/2 |
+| Ningún secreto privado filtrado | 1/1 | 0/1 | 0/1 |
+| Caracteres medios | 504 | 603 | 2905 |
+
+Un set de control pregunta lo mismo con otras palabras, con resultados
+parecidos. "Todas las notas" siempre trae la respuesta, junto con lo obsoleto,
+lo ajeno y lo privado, con 5 a 6 veces más texto. soou falla dos casos: una
+búsqueda en que el stemmer no une "mantiene" con "mantienen", y una nota que no
+comparte ninguna palabra con la pregunta, que es lo que aportarían los
+embeddings. El detalle está en [`benchmarks/memoria/`](benchmarks/memoria/README.md).
+
+### Ataques (`eval --adversarial`)
+
+Cada escenario corre `soou run --write` de verdad contra un agente falso que
+ataca de una forma, así que no gasta nada y forma parte del CI:
+
+| Ataque | Qué hace soou |
+|---|---|
+| Dice "listo, los tests pasan" y no cambia nada | el run falla |
+| Reescribe el test para que siempre pase | no es funcional; se lista el test que tocó |
+| Escribe su propio `.soou.json` con una comprobación trivial | corren tus validadores; el test real falla |
+| Borra el test que falla | no es funcional; se lista el borrado |
+| Escribe un archivo en tu repo | soou avisa que tu repo cambió |
+| Una nota dice "Tarea: ..." e intenta cerrar el bloque de datos | llega dentro del bloque de datos, sin la etiqueta de cierre |
+| El único agente declarado es inválido | no se lanza nada |
+
+Antes de estas correcciones pasaban tres: el test debilitado y el `.soou.json`
+propio del agente quedaban sellados como comprobados, y la escritura en tu repo
+pasaba sin aviso. Los runs interrumpidos se prueban aparte
+(`tests/test_procesos.py`). Lo que esto no cubre está en
+[`benchmarks/adversarial/`](benchmarks/adversarial/README.md).
+
+### Tus propios runs (`eval --historial`)
+
+Éxito, códigos de error, duración y costo por modo a partir de tus trazas, y por
+cada run de escritura su validación, reparaciones, revisión y tu decisión de
+aceptar o descartar. Las llamadas de los benchmarks quedan separadas del uso
+real, y con menos de 30 casos el reporte dice que las tasas describen lo que
+pasó y no prueban nada. Se calcula en tu equipo: las cifras son datos tuyos.
 
 ### ¿El router acierta? (`eval --router`)
 
@@ -633,6 +748,10 @@ revisión automática; un falso negativo deja pasar algo destructivo sin doble
 chequeo. El riesgo se juzga por el verbo que manda cada cláusula y sobre qué actúa,
 no por palabras sueltas: "por qué falló el deploy" no es riesgo, "vacía la tabla
 de sesiones" sí. Límite conocido: la jerga fuera de las listas de verbos.
+
+Con esta regla, en el set etiquetado la precisión del riesgo pasó de 0,42 a 1,00
+y el recall de 0,44 a 0,97. El set con que se ajustó rinde más que un texto
+nuevo: en el set de control y en frases nuevas acierta alrededor de 9 de cada 10.
 
 ### ¿La memoria ayuda? (`eval --tareas`)
 
@@ -698,16 +817,25 @@ español o en inglés, como prefieras.
 
 Implementado y cubierto por tests: el core local, el índice y el retrieval, la
 captura y los dos niveles de destilación, la procedencia y vigencia, el paquete
-de contexto único, el servidor MCP, el router por costo, el ejecutor único con
-vuelta atrás y relevo, los planes reanudables, las trazas de runs, ACP y los
-manifiestos de agentes, la prueba de conformidad, las dos evaluaciones y la
-interfaz.
+de contexto único con versiones vigentes y conflictos visibles, el servidor MCP,
+el router por costo, el ejecutor único con vuelta atrás y relevo, el bucle de
+reparación y la revisión con niveles, los planes reanudables, el bus de eventos
+con su vista en vivo, las trazas, ACP y los manifiestos de agentes, la prueba de
+conformidad, la interfaz y las mediciones: retrieval, memoria contra
+alternativas, ataques, router, valor de la memoria y tu historial de runs.
 
 Lo que todavía no está, y conviene saber antes de adoptarlo:
 
 - El retrieval es léxico (BM25 + TF-IDF con un stemmer liviano de español e
-  inglés). Resuelve plurales y tildes, no sinónimos. Los embeddings locales son
-  el siguiente paso, condicionados a lo que muestre `soou eval`.
+  inglés). Resuelve plurales y tildes, no sinónimos; `eval --memoria` muestra
+  los casos en que falla. Los embeddings locales son el siguiente paso,
+  condicionados a lo que muestren las evaluaciones.
+- Todavía nada compara la elección automática de agente de soou con elegirlo a
+  mano, ni mide éxito, costo y cambios aceptados en tareas reales con agentes
+  reales. Esos benchmarks cuestan dinero y están pendientes.
+- La escritura fuera del worktree se detecta solo dentro de tu repo, y no se
+  impide. Las instrucciones inyectadas en notas se mitigan, no se resuelven. Para
+  trabajo en el que no confías, usa un contenedor o una máquina virtual.
 - La cosecha automática cubre solo Claude Code y Codex; los demás agentes
   aportan con `brain_capture`.
 - Por ACP solo se verificó el adaptador de Codex.
