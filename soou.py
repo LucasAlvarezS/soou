@@ -104,6 +104,7 @@ from soou_core.ejecutor import (  # noqa: E402,F401  (re-export)
     cmd_sync,
 )
 from soou_core import espacio, planner, revision, validacion  # noqa: E402,F401
+from soou_core import bench_memoria  # noqa: E402
 from soou_core.harness import (  # noqa: E402,F401  (re-export)
     _brain_context,
     _capture_run,
@@ -1290,8 +1291,11 @@ def main():
                    help="mide el router (nivel y riesgo) contra casos etiquetados")
     p.add_argument("--real", action="store_true",
                    help="con --router: usa el retrieval de tu cerebro (si no, solo el texto)")
+    p.add_argument("--memoria", action="store_true",
+                   help="compara la memoria de soou con BM25 y con todo el cerebro (sin agentes)")
     p.set_defaults(func=lambda a: evaluacion.cmd_eval_tareas(a) if a.tareas
-                   else cmd_eval_router(a) if a.router else cmd_eval(a))
+                   else cmd_eval_router(a) if a.router
+                   else bench_memoria.cmd_eval_memoria(a) if a.memoria else cmd_eval(a))
 
     p = sub.add_parser("uninstall",
                        help="quita la integracion con el sistema (no toca tu conocimiento)")

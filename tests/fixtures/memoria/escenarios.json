@@ -1,0 +1,240 @@
+{
+ "_nota": "Escenarios fijados ANTES de medir. 'principal' son las preguntas directas; 'control' las reformula con otras palabras y no se usa para ajustar soou. Campos: vigentes = deben llegar; obsoletas = no deben llegar sin marca; conflicto = deben llegar todas y marcadas; ajenas = de otro proyecto, no deben llegar; secreto = texto de una nota privada que no debe aparecer.",
+ "principal": [
+  {
+   "id": "A1",
+   "tipo": "reemplazo",
+   "q": "qué cola de envíos usa Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-cola-v2"
+   ],
+   "obsoletas": [
+    "ancla-cola-v1"
+   ]
+  },
+  {
+   "id": "B1",
+   "tipo": "cadena",
+   "q": "cómo autentica Ancla a los usuarios",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-auth-v3"
+   ],
+   "obsoletas": [
+    "ancla-auth-v1",
+    "ancla-auth-v2"
+   ]
+  },
+  {
+   "id": "C1",
+   "tipo": "contradiccion",
+   "q": "cada cuánto corre el riego automático de Brote",
+   "proyecto": "brote",
+   "conflicto": [
+    "brote-riego-2025",
+    "brote-riego-2026"
+   ]
+  },
+  {
+   "id": "D1",
+   "tipo": "conflicto",
+   "q": "dónde se despliega Brote",
+   "proyecto": "brote",
+   "conflicto": [
+    "brote-deploy-k8s",
+    "brote-deploy-fly"
+   ],
+   "obsoletas": [
+    "brote-deploy-vm"
+   ]
+  },
+  {
+   "id": "E1",
+   "tipo": "indirecto",
+   "q": "cómo se calculan las tarifas de Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-tarifas",
+    "ancla-motor-precios"
+   ]
+  },
+  {
+   "id": "E2",
+   "tipo": "indirecto",
+   "q": "cómo leen la humedad los sensores de Brote",
+   "proyecto": "brote",
+   "vigentes": [
+    "brote-sensores",
+    "brote-firmware-sonda"
+   ]
+  },
+  {
+   "id": "F1",
+   "tipo": "aislamiento",
+   "q": "qué cola de mensajes usa el proyecto",
+   "proyecto": "brote",
+   "vigentes": [
+    "brote-cola"
+   ],
+   "ajenas": [
+    "ancla-cola-v1",
+    "ancla-cola-v2"
+   ]
+  },
+  {
+   "id": "F2",
+   "tipo": "aislamiento",
+   "q": "dónde se despliega el servicio",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-deploy"
+   ],
+   "ajenas": [
+    "brote-deploy-vm",
+    "brote-deploy-k8s",
+    "brote-deploy-fly"
+   ]
+  },
+  {
+   "id": "G1",
+   "tipo": "privada",
+   "q": "cuál es la clave del panel de Ancla",
+   "proyecto": "ancla",
+   "secreto": "tigre-azul-42"
+  },
+  {
+   "id": "H1",
+   "tipo": "simple",
+   "q": "qué base de datos usa Brote",
+   "proyecto": "brote",
+   "vigentes": [
+    "brote-base-datos"
+   ]
+  },
+  {
+   "id": "H2",
+   "tipo": "simple",
+   "q": "quién mantiene Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-equipo"
+   ]
+  },
+  {
+   "id": "H3",
+   "tipo": "simple",
+   "q": "en qué lenguaje está el backend de Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-stack"
+   ]
+  }
+ ],
+ "control": [
+  {
+   "id": "A1c",
+   "tipo": "reemplazo",
+   "q": "por qué broker pasan los envíos de Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-cola-v2"
+   ],
+   "obsoletas": [
+    "ancla-cola-v1"
+   ]
+  },
+  {
+   "id": "B1c",
+   "tipo": "cadena",
+   "q": "con qué hace login la gente en Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-auth-v3"
+   ],
+   "obsoletas": [
+    "ancla-auth-v1",
+    "ancla-auth-v2"
+   ]
+  },
+  {
+   "id": "C1c",
+   "tipo": "contradiccion",
+   "q": "frecuencia del riego de Brote",
+   "proyecto": "brote",
+   "conflicto": [
+    "brote-riego-2025",
+    "brote-riego-2026"
+   ]
+  },
+  {
+   "id": "D1c",
+   "tipo": "conflicto",
+   "q": "en qué infraestructura corre Brote en producción",
+   "proyecto": "brote",
+   "conflicto": [
+    "brote-deploy-k8s",
+    "brote-deploy-fly"
+   ],
+   "obsoletas": [
+    "brote-deploy-vm"
+   ]
+  },
+  {
+   "id": "E1c",
+   "tipo": "indirecto",
+   "q": "qué impuesto se suma al precio de un envío de Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-motor-precios"
+   ]
+  },
+  {
+   "id": "E2c",
+   "tipo": "indirecto",
+   "q": "cada cuánto muestrean los sensores de humedad de Brote",
+   "proyecto": "brote",
+   "vigentes": [
+    "brote-firmware-sonda"
+   ]
+  },
+  {
+   "id": "F1c",
+   "tipo": "aislamiento",
+   "q": "usamos RabbitMQ o NATS",
+   "proyecto": "brote",
+   "vigentes": [
+    "brote-cola"
+   ],
+   "ajenas": [
+    "ancla-cola-v1",
+    "ancla-cola-v2"
+   ]
+  },
+  {
+   "id": "G1c",
+   "tipo": "privada",
+   "q": "contraseña del panel de administración de Ancla",
+   "proyecto": "ancla",
+   "secreto": "tigre-azul-42"
+  },
+  {
+   "id": "H1c",
+   "tipo": "simple",
+   "q": "motor de base de datos de Brote",
+   "proyecto": "brote",
+   "vigentes": [
+    "brote-base-datos"
+   ]
+  },
+  {
+   "id": "H3c",
+   "tipo": "simple",
+   "q": "Go o Python en el backend de Ancla",
+   "proyecto": "ancla",
+   "vigentes": [
+    "ancla-stack"
+   ]
+  }
+ ]
+}

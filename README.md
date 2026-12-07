@@ -446,6 +446,7 @@ checkout. `--help` on any of them lists its options.
 | `eval` | Retrieval quality: hit@1, recall@k and MRR |
 | `eval --tareas` | Whether memory helps, with and without it, on a fictional corpus |
 | `eval --router` | Router quality: level accuracy and risk precision/recall on labelled tasks |
+| `eval --memoria` | soou's memory against BM25 and the whole brain: current versions, conflicts, projects, privacy (`benchmarks/memoria/`) |
 
 | Install and upkeep | For what |
 |---|---|
