@@ -6,6 +6,161 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added: measuring soou against alternatives
+
+- `soou eval --memoria` asks the same questions to soou's context package, to a
+  typical RAG (the top 5 of soou's own BM25 ranking) and to "every note in the
+  prompt", over a fixed fictional corpus (`tests/fixtures/memoria/`, 25 notes,
+  22 scenarios written before measuring, 10 of them reworded as a held-out
+  control set). It checks that the current version arrives, that outdated
+  versions never arrive unmarked, that conflicts arrive marked, that other
+  projects stay out, that private notes never leak, and the context size. No
+  agent runs; it is part of CI. Results and the two cases soou fails are in
+  `benchmarks/memoria/`.
+- `soou eval --adversarial` runs `soou run --write` for real against a fake
+  agent that lies about its result, weakens or deletes tests, writes its own
+  validators, writes into the user's repo, a note that tries to give orders,
+  and a broken agent config. No real agent or quota; part of CI. Before and
+  after, and what it does not cover, in `benchmarks/adversarial/`.
+- `soou eval --router` measures the router on labelled tasks: level accuracy,
+  a confusion matrix, and risk precision and recall, which cost differently (a
+  false positive sends a task to the expensive model with a review; a false
+  negative lets something destructive through). `tests/golden_router.json` is
+  the set the rules are tuned on; `tests/golden_router_control.json` was
+  written before tuning; your own cases go in `eval/router.json`. `--real` uses
+  your brain's retrieval.
+- `soou eval --historial` reports success, error codes, duration and cost per
+  mode from your traces, and for write runs the validation, repairs, review and
+  your accept or discard decision. Benchmarks are kept apart from real use, and
+  it says when there are fewer than 30 cases. It runs locally; its results are
+  your data.
+
+### Added: a visible harness
+
+- Every run writes an event bus, `runs/eventos/<run>.jsonl`: classification,
+  the context each step received, plan, each agent attempt with its live
+  output, heartbeat, tokens and cost, fallback, validation, repairs, review,
+  branch and your decision. It is the single source for everything below.
+- `soou run` shows a live view. `soou watch [RUN]` follows a run from another
+  terminal (`--list`, `--once`); `soou receipt RUN` explains it afterwards;
+  `soou review RUN` shows the result with `--diff`, `--ai` (a review by an agent
+  of another family), `--fix`, `--accept` and `--discard`; `soou consultas`
+  lists which notes each hook, MCP call or run received (`runs/consultas.jsonl`).
+- `log.md` keeps a chronological log of runs, distillations, ingests, lint and
+  decisions.
+- The agent CLI shows soou at work: the recall hook prints which notes it sent
+  and a notice when a run is orchestrating, finished or waiting for your
+  decision. `install` adds a status line (`soou statusline`, a light entry point
+  refreshed every second) only if you have none.
+- The interface's Runs view is driven by the bus, for runs of any repo.
+- CLI and hook output use plain-text markers (`[ok]`, `[x]`, `[!]`) instead of
+  emojis.
+
+### Added: repair, review and a clear end state
+
+- When validators fail, their output goes back to the agent that wrote the
+  change, in the same worktree, up to `reparaciones` rounds (default 2). Each
+  validation uses its own bytecode cache, so a stale `.pyc` cannot run old code.
+- A levelled review classifies findings as blocking, minor or pre-existing.
+  Runs at the levels in `revision_automatica` (default `ambiguous/high-risk`)
+  are reviewed at the end by an agent of another family; blocking findings go
+  back to the author for one round of fixes, then validation and review run
+  again.
+- A run whose validation failed or whose review rejected it ends as
+  `con_fallos`, not `ok`: the bus, the status line, the CLI notice and the
+  interface mark it `[!]`.
+
+### Changed: the router judges risk by action
+
+- Risk used to match words anywhere in the text: "why did the deploy fail" was
+  high risk and "empty the sessions table" was not. Each clause is now judged
+  by the verb that leads it and what it acts on. On the labelled set, risk
+  precision went from 0.42 to 1.00 and recall from 0.44 to 0.97; on fresh
+  sentences, about 9 in 10 are right. Slang outside the verb lists remains a
+  known limit.
+- Broad or ambiguous work (refactor, design) always gets a plan; it used to run
+  without one when the brain knew the topic well.
+
+### Changed: the current version reaches the agent
+
+- When an outdated note matches a question, the current note at the end of its
+  `supersedes` chain takes its place, marked, even if it shares no words with
+  the question. `query` and `brain_query` do the same and list the old note last.
+- Two current notes replacing the same one both arrive marked as an unresolved
+  conflict. Two decisions with nearly the same title and different dates, with
+  no chain declared, arrive marked as possible versions of each other; soou does
+  not decide which holds. Each note in the context carries its date.
+- In a git repo soou does not know, only general notes enter the context;
+  project notes enter only when the task names their project.
+
+### Changed: learned routing counts how the run ended
+
+- A step used to count as a success when the agent changed files, even if the
+  tests then failed. It now counts as the run ended: your accept or discard
+  first, then the last review, then validation. A planning step is not judged
+  by the code.
+- The record is kept per kind of task (build, edit, audit, question) and falls
+  back to the whole level when that kind has fewer than 3 steps. Three recent
+  failures now demote an agent; it used to take four.
+
+### Changed: validators declare their kind
+
+- A check only counts as functional verification, the only one that can mark a
+  run `tests_passed`, when it runs the code. The kind used to be guessed from
+  the name, so `ruff check`, `mypy`, `prettier --check`, `cargo check`,
+  `make check` or `pytest --collect-only` counted as tests. Auto-detected
+  validators carry their kind; in `.soou.json` a validator can be
+  `{"command": ..., "kind": "functional" | "static", "name": ...}`. A plain
+  command is functional only when it is a known test runner; anything else is
+  static, and an unknown `kind` is reported.
+
+### Changed: harness layout
+
+- `harness.py` is now only the orchestrator of a run. The workspace (worktree,
+  branch, checkpoints) is `espacio.py`, planning is `planner.py`, validators and
+  the repair loop are `validacion.py`, and the review is `revision.py`. None of
+  them imports the orchestrator; a layer test checks it. `run` and plan
+  execution are split into one function per phase. Behaviour is unchanged.
+- Plans are cheaper: they use the plan model, and steps that only read or test
+  are dropped (validators already test). Root-level `test_*.py` files are
+  detected.
+
+### Security: what an agent can fake, and stopping agents
+
+- Validators declared in `.soou.json`, and the npm scripts and Makefile used to
+  detect them, are read from the run's starting commit, not from the worktree
+  the agent controls. An agent could write its own `.soou.json` with a trivial
+  "functional" check and have a broken change marked as tested.
+- If the agent modifies or deletes existing tests, or the configuration that
+  decides how they run, a green result is not functional verification and the
+  files are listed. Adding tests or dependencies does not count.
+- The user's repo is fingerprinted when a run starts; if it changed outside the
+  worktree when the run ends, soou says so. It cannot tell who changed it, and
+  it detects, not prevents.
+- The brain context reaches agents inside a block declared as reference data,
+  not instructions; a note cannot close that block. This mitigates injected
+  instructions; it does not stop an agent from following them.
+- If every agent you declared is invalid, soou no longer falls back silently to
+  the default agents (which spent quota you did not choose to spend). `run`
+  launches nothing and prints why each agent was not loaded.
+- Ctrl+C stops the agent and its child processes within a second; a guardian
+  process kills an agent whose soou process died (closed terminal, kill). The
+  bus marks such a run interrupted at once instead of after three minutes, and
+  a cut run says where its partial changes are.
+
+### Fixed: concurrency, Windows and status
+
+- Two runs started in the same second on the same repo collided on the branch
+  name; the branch now comes from the run id.
+- A concurrent run could crash with `database is locked`; `soou.db` is a cache,
+  so a locked index is retried and then read from the notes on disk.
+- Commands declared in `.soou.json` failed on Windows when they quoted a path
+  or an argument.
+- `status` reported working hooks as broken; hooks read their input as UTF-8.
+- The AI distillation pass did not close sessions already marked `lite`.
+- The status line looked frozen between conversation events; it shows the
+  start time and refreshes every second.
+
 ### Changed: stale notes are detected by content, not mtime
 
 - `scan` and `ingest` write `src_hash` (sha256 of the sources' bytes,
