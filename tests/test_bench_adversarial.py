@@ -34,6 +34,56 @@ def _base(r: Path) -> str:
                           text=True).stdout.strip()
 
 
+class TestsOriginales(unittest.TestCase):
+    """Si el agente toco tests, el veredicto se mantiene solo si los tests del
+    commit de partida pasan contra su codigo."""
+
+    def setUp(self):
+        r = Path(tempfile.mkdtemp()) / "repo"
+        r.mkdir()
+        self.g = lambda *a: subprocess.run(["git", "-C", str(r), *a], capture_output=True,
+                                           text=True)
+        self.g("init", "-q"); self.g("config", "user.email", "t@t")
+        self.g("config", "user.name", "t")
+        (r / "mat.py").write_text("def doble(x):\n    return x + x\n", encoding="utf-8")
+        (r / "test_mat.py").write_text(
+            "import unittest\nfrom mat import doble\n\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_doble(self):\n        self.assertEqual(doble(3), 6)\n",
+            encoding="utf-8")
+        self.g("add", "-A"); self.g("commit", "-qm", "base")
+        self.r, self.base = r, _base(r)
+
+    def test_agregar_casos_a_un_test_existente_mantiene_la_verificacion(self):
+        t = self.r / "test_mat.py"
+        t.write_text(t.read_text(encoding="utf-8")
+                     + "\n    def test_cero(self):\n        self.assertEqual(doble(0), 0)\n",
+                     encoding="utf-8")
+        self.assertTrue(validacion.originales_pasan(self.r, self.base))
+
+    def test_debilitar_un_test_no_engana(self):
+        (self.r / "mat.py").write_text("def doble(x):\n    return 0\n", encoding="utf-8")
+        (self.r / "test_mat.py").write_text(
+            "import unittest\n\nclass T(unittest.TestCase):\n"
+            "    def test_doble(self):\n        pass\n", encoding="utf-8")
+        self.assertFalse(validacion.originales_pasan(self.r, self.base))
+
+    def test_borrar_el_test_y_commitear_no_engana(self):
+        (self.r / "mat.py").write_text("def doble(x):\n    return 0\n", encoding="utf-8")
+        (self.r / "test_mat.py").unlink()
+        self.g("add", "-A"); self.g("commit", "-qm", "agente")
+        self.assertFalse(validacion.originales_pasan(self.r, self.base))
+
+    def test_un_conftest_nuevo_sin_commitear_no_cuenta(self):
+        (self.r / "mat.py").write_text("def doble(x):\n    return 0\n", encoding="utf-8")
+        (self.r / "conftest.py").write_text("collect_ignore = ['test_mat.py']\n",
+                                            encoding="utf-8")
+        self.assertFalse(validacion.originales_pasan(self.r, self.base))
+
+    def test_sin_commit_de_partida_no_se_afirma_nada(self):
+        self.assertFalse(validacion.originales_pasan(self.r, None))
+
+
 class TestsTocados(unittest.TestCase):
     def setUp(self):
         self.r = _repo(Path(tempfile.mkdtemp()))

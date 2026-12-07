@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format follows
   `--tarea ID` repeats single tasks (for example, runs invalidated by a usage
   limit). On that set auto solved 6 of 6, cheap and strong 5 of 6: the task
   they missed was solved by the two-agent mode, not by a stronger model.
+  `--validadores` runs a set with each repo's tests declared in `.soou.json`,
+  to measure the repair loop when soou can see a failure. Each result row now
+  records what the validation saw (checks, repairs, tests touched).
 - `soou eval --historial` reports success, error codes, duration and cost per
   mode from your traces, and for write runs the validation, repairs, review and
   your accept or discard decision. Benchmarks are kept apart from real use, and
@@ -122,6 +125,16 @@ All notable changes to this project are documented here. The format follows
   `{"command": ..., "kind": "functional" | "static", "name": ...}`. A plain
   command is functional only when it is a known test runner; anything else is
   static, and an unknown `kind` is reported.
+
+### Changed: touching tests no longer loses the verdict by itself
+
+- An agent that edited existing tests always lowered the verdict to "no
+  functional verification", because it could have weakened them. Agents
+  usually edit them for good reasons (adding cases, following an API the task
+  changes), so most runs lost a verdict their tests supported. Now soou also
+  runs the tests and validation files as they were at the start of the run
+  against the new code; if they pass, the verdict stays functional. A weakened
+  or deleted test, or a new `conftest.py`, still lowers it.
 
 ### Changed: harness layout
 

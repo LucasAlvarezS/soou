@@ -88,10 +88,26 @@ def _agente_previsto(cond: dict, prompt: str) -> str:
     return cond["routing"][nivel][0]
 
 
-def _montar(tarea: dict, cond: dict, agente_falso: Path | None, base: Path = FIXTURES):
+def declarar_validadores(origen: Path, repo: Path) -> None:
+    """Modo --validadores: el repo trae tests visibles y los declara en .soou.json
+    como validador funcional, como haria un proyecto con CI. Las tareas sin tests
+    reciben los de `visibles/` (escritos desde el enunciado, sin sus casos borde:
+    el test oculto sigue siendo el juez)."""
+    if (origen / "visibles").is_dir():
+        shutil.copytree(origen / "visibles", repo, dirs_exist_ok=True)
+    carpeta = "tests" if (repo / "tests").is_dir() else "."
+    (repo / ".soou.json").write_text(json.dumps({"validators": [
+        {"command": f"python -m unittest discover -s {carpeta} -t . -p test_*.py",
+         "kind": "functional", "name": "tests"}]}, indent=1), encoding="utf-8")
+
+
+def _montar(tarea: dict, cond: dict, agente_falso: Path | None, base: Path = FIXTURES,
+            validadores: bool = False):
     home = Path(tempfile.mkdtemp(prefix="soou-orq-"))
     repo = home / tarea["id"]
     shutil.copytree(base / tarea["id"] / "repo", repo)
+    if validadores:
+        declarar_validadores(base / tarea["id"], repo)
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True)
     git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
     git("add", "-A"); git("commit", "-qm", "base")
@@ -108,8 +124,8 @@ def _montar(tarea: dict, cond: dict, agente_falso: Path | None, base: Path = FIX
 
 
 def correr_una(tarea: dict, nombre: str, cond: dict, agente_falso=None,
-               base: Path = FIXTURES) -> dict:
-    home, repo, env = _montar(tarea, cond, agente_falso, base)
+               base: Path = FIXTURES, validadores: bool = False) -> dict:
+    home, repo, env = _montar(tarea, cond, agente_falso, base, validadores)
     t0 = time.time()
     try:
         r = subprocess.run([sys.executable, str(SOOU), "run", "--write", tarea["prompt"]],
@@ -144,6 +160,11 @@ def correr_una(tarea: dict, nombre: str, cond: dict, agente_falso=None,
             "intentos": len(intentos), "estado": fin.get("estado"),
             "veredicto": fin.get("veredicto"), "resuelta": resuelta, "prueba": detalle,
             "costo_usd": round(costo, 4), "tokens": tokens, "duracion_s": dur}
+    vals = [e for e in ev if e["tipo"] == "validacion"]
+    if vals:                              # por que soou dio ese veredicto
+        fila["validacion"] = {"reparaciones": max(int(e.get("reparacion") or 0) for e in vals),
+                              "checks": [[c[0], c[1]] for c in vals[-1].get("checks") or []],
+                              "tests_tocados": vals[-1].get("tests_tocados") or []}
     if not resuelta:                      # sin rutas del equipo: va a benchmarks/
         fila["salida"] = _anonimo(salida, home)
     shutil.rmtree(home, ignore_errors=True)
@@ -163,7 +184,7 @@ def _anonimo(texto: str, home: Path) -> str:
 def evaluar(presupuesto: float, simular: bool = False, guardar: Path | None = None,
             avisar=print, solo: list | None = None, barato: str | None = None,
             fuerte: str | None = None, conjunto: str = "basico",
-            solo_tareas: list | None = None) -> dict:
+            solo_tareas: list | None = None, validadores: bool = False) -> dict:
     base = CONJUNTOS[conjunto]
     tareas = json.loads((base / "tareas.json").read_text(encoding="utf-8"))["tareas"]
     if solo_tareas:                       # repetir corridas puntuales (p.ej. invalidadas)
@@ -174,7 +195,7 @@ def evaluar(presupuesto: float, simular: bool = False, guardar: Path | None = No
     falso = rutas.CODE_DIR / "tests" / "fixtures" / "adversarial" / "agente.py" if simular else None
     filas, gastado, peor = [], 0.0, PEOR_INICIAL
     informe = {"fecha": time.strftime("%Y-%m-%d"), "conjunto": conjunto,
-               "presupuesto_usd": presupuesto,
+               "validadores": validadores, "presupuesto_usd": presupuesto,
                "simulado": simular, "condiciones": conds, "filas": filas}
     for t in tareas:
         for nombre, cond in conds.items():
@@ -186,7 +207,7 @@ def evaluar(presupuesto: float, simular: bool = False, guardar: Path | None = No
                        f"{peor:.2f} posibles pasaria {presupuesto} USD")
                 continue
             avisar(f"[corre] {t['id']} · {nombre} · {agente}")
-            f = correr_una(t, nombre, cond, falso, base)
+            f = correr_una(t, nombre, cond, falso, base, validadores)
             filas.append(f)
             gastado += f["costo_usd"]
             if f["costo_usd"] > peor:
@@ -252,12 +273,14 @@ def cmd_eval_orquestacion(args):
     solo = getattr(args, "solo", None)
     conjunto = getattr(args, "set", None) or "basico"
     solo_tareas = getattr(args, "tarea", None)
-    sufijo = (("" if conjunto == "basico" else f"-{conjunto}") + (("-" + "-".join(solo)) if solo else "")
+    validadores = bool(getattr(args, "validadores", False))
+    sufijo = (("" if conjunto == "basico" else f"-{conjunto}") + ("-validadores" if validadores else "")
+              + (("-" + "-".join(solo)) if solo else "")
               + ("-repeticion" if solo_tareas else ""))
     destino = None if simular else RESULTADOS / f"{time.strftime('%Y-%m-%d')}{sufijo}.json"
     inf = evaluar(presupuesto, simular, destino, solo=solo,
                   barato=getattr(args, "barato", None), fuerte=getattr(args, "fuerte", None),
-                  conjunto=conjunto, solo_tareas=solo_tareas)
+                  conjunto=conjunto, solo_tareas=solo_tareas, validadores=validadores)
     imprimir(inf)
     if destino:
         print(f"\n[eval] guardado en {destino.relative_to(rutas.CODE_DIR).as_posix()}")

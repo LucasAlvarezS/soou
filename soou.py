@@ -1300,6 +1300,8 @@ def main():
                    help="con --orquestacion: tope de costo informado")
     p.add_argument("--set", choices=("basico", "dificil"),
                    help="con --orquestacion: conjunto de tareas (def: basico)")
+    p.add_argument("--validadores", action="store_true",
+                   help="con --orquestacion: cada repo declara sus tests como validador funcional")
     p.add_argument("--tarea", action="append", metavar="ID",
                    help="con --orquestacion: solo esa tarea (repetible)")
     p.add_argument("--solo", action="append", metavar="CONDICION",

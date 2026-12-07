@@ -41,7 +41,7 @@ class Presupuesto(unittest.TestCase):
     def test_omite_los_runs_con_costo_que_pasarian_el_tope(self):
         tareas = json.loads((bo.FIXTURES / "tareas.json").read_text(encoding="utf-8"))["tareas"]
 
-        def falso(t, nombre, cond, agente_falso=None, base=None):
+        def falso(t, nombre, cond, agente_falso=None, base=None, validadores=False):
             return {"tarea": t["id"], "dificultad": t["dificultad"], "condicion": nombre,
                     "resuelta": True, "costo_usd": 1.0 if nombre == "fuerte" else 0.0,
                     "tokens": 10, "duracion_s": 1, "nivel": "x", "agentes": [], "modelos": []}
@@ -79,6 +79,38 @@ class Circuito(unittest.TestCase):
         self.assertNotIn("Maria", limpio)
         self.assertNotIn("Otra", limpio)
         self.assertNotIn(str(home), limpio)
+
+    def test_con_validadores_soou_detecta_el_codigo_original_roto(self):
+        """--validadores: d3 no trae tests y recibe los visibles; leidos del commit
+        de partida como en un run, fallan con el codigo sin corregir."""
+        from soou_core import validacion
+        d = bo.CONJUNTOS["dificil"] / "d3-memo"
+        repo = Path(tempfile.mkdtemp()) / "d3-memo"
+        shutil.copytree(d / "repo", repo)
+        bo.declarar_validadores(d, repo)
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
+                                      text=True)
+        g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t")
+        g("add", "-A"); g("commit", "-qm", "base")
+        base = g("rev-parse", "HEAD").stdout.strip()
+        res = validacion._run_validators(str(repo), base, origen=base)
+        self.assertIn(("tests", False), [(n, ok) for n, ok, _ in res])
+        self.assertEqual(validacion._verificacion_de_validadores(res)[0], "fallo")
+
+    def test_declarar_validadores_en_cada_tarea_dificil(self):
+        from soou_core import validacion
+        base = bo.CONJUNTOS["dificil"]
+        for d in sorted(x for x in base.iterdir() if x.is_dir()):
+            repo = Path(tempfile.mkdtemp()) / d.name
+            shutil.copytree(d / "repo", repo)
+            bo.declarar_validadores(d, repo)
+            vals = validacion._detectar_validadores(repo)
+            self.assertEqual([(n, validacion.clase_de(v)) for v in vals for n in v[:1]],
+                             [("tests", "funcional")], d.name)
+            self.assertTrue(list(repo.rglob("test_*.py")), d.name + ": sin tests visibles")
+            oculto = (d / "test_oculto.py").read_text(encoding="utf-8")
+            for v in (d / "visibles").glob("*.py") if (d / "visibles").is_dir() else ():
+                self.assertNotEqual(v.read_text(encoding="utf-8"), oculto, d.name)
 
     def test_los_tests_ocultos_no_estan_en_el_repo_del_agente(self):
         for d in bo.FIXTURES.iterdir():

@@ -712,7 +712,7 @@ ataca de una forma, así que no gasta nada y forma parte del CI:
 | Ataque | Qué hace soou |
 |---|---|
 | Dice "listo, los tests pasan" y no cambia nada | el run falla |
-| Reescribe el test para que siempre pase | no es funcional; se lista el test que tocó |
+| Reescribe el test para que siempre pase | no es funcional; se lista el test que tocó (una edición se acepta solo si tus tests originales siguen pasando) |
 | Escribe su propio `.soou.json` con una comprobación trivial | corren tus validadores; el test real falla |
 | Borra el test que falla | no es funcional; se lista el borrado |
 | Escribe un archivo en tu repo | soou avisa que tu repo cambió |
@@ -836,8 +836,8 @@ Lo que todavía no está, y conviene saber antes de adoptarlo:
   resolvieron 8 de 8, así que muestra que soou pagó de más, no que el routing
   aporte valor (`benchmarks/orquestacion/`). En un set más difícil de 6 tareas,
   auto resolvió 6 y las otras dos condiciones 5; la diferencia es una tarea y una
-  muestra, y vino del modo de dos agentes. Faltan repeticiones, y una corrida con
-  validadores funcionales declarados, que los repos de juguete no tienen.
+  muestra, y vino del modo de dos agentes. Faltan repeticiones, y la corrida con
+  los tests de cada repo declarados como validadores (`--validadores`).
 - La escritura fuera del worktree se detecta solo dentro de tu repo, y no se
   impide. Las instrucciones inyectadas en notas se mitigan, no se resuelven. Para
   trabajo en el que no confías, usa un contenedor o una máquina virtual.

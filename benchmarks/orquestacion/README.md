@@ -103,11 +103,37 @@ Raw results:
   was the orchestration, not the model.** opus alone failed it, like haiku. auto
   classified it as high risk, ran it in the two-agent mode with Codex and opus,
   and solved it after 4 attempts. One task, one sample: a signal, not a result.
-- **soou never knew whether a task was done.** All 18 valid runs ended with the
-  verdict `sin_verificacion_funcional`: the toy repos declare no functional
-  validator, so "solved" comes only from the hidden test. In d4, opus finished
-  with `estado: ok` while the hidden test failed. With a validator declared in
-  `.soou.json`, soou could have seen the failure and repaired it with one agent.
-  Measuring that (the same set with validators) is the next comparison.
+- **soou rarely knew whether a task was done.** Most valid runs ended with the
+  verdict `sin_verificacion_funcional`, so "solved" comes only from the hidden
+  test. In d4, opus finished with `estado: ok` while the hidden test failed.
+  The first explanation written here (the toy repos have no tests) was wrong:
+  d1, d2, d5 and d6 have visible tests and soou detects and runs them. See the
+  next section.
 - Cost: cheap 0.03 USD for 5 of 6; strong 0.91 USD for 5 of 6 (counting only
   its valid runs); auto 0.52 USD of Claude Code plus Codex quota for 6 of 6.
+
+### Why the verdict was lost, and the fix
+
+A diagnostic run (haiku on d1, d2, d5 and d6, 0.04 USD,
+`2026-12-07-dificil-barato-repeticion.json`, which now records what the
+validation saw) showed it: the visible tests passed in all four, but in three
+the agent had edited the test file (it added cases; in d5 the task changes the
+API, so the tests have to change). soou lowers the verdict whenever an agent
+touches existing tests, because an agent could weaken them, so a good change
+and a cheat looked the same.
+
+Now, when tests were touched, soou also runs a copy of the work with every test
+and validation file put back to its version at the start of the run (and the
+test files the agent added removed). If those pass, the agent cannot have
+weakened them, and the verdict stays functional. If they fail or cannot run,
+it is lowered as before. The adversarial benchmark still contains 8 of 8.
+
+### `--validadores`
+
+`soou eval --orquestacion --set dificil --validadores` runs the same set with
+the tests declared in `.soou.json` as a functional validator, as in a project
+with CI. d3 and d4 had no tests: they get the ones in `visibles/`, written from
+the task's wording without its edge cases (the hidden test is still the judge).
+They pass with the reference solutions and fail with the original code. This
+measures what the repair loop adds when soou can see a failure, against the
+results above. Not run yet.

@@ -365,6 +365,62 @@ def tocados_de_validacion(cwd, origen: str | None) -> list:
     return out
 
 
+def originales_pasan(cwd, origen: str | None) -> bool:
+    """True si los tests y la configuracion de validacion del commit de partida,
+    tal como el usuario los tenia, pasan contra el codigo que dejo el agente.
+
+    Un agente que toca tests podria debilitarlos, y por eso el verde de sus
+    tests no prueba la tarea. Pero casi siempre los toca por buenas razones
+    (agrega casos, adapta una API que la tarea cambia), y el veredicto se perdia
+    en la mayoria de los runs. Aqui se corre una copia del worktree con cada
+    test y archivo de validacion devuelto a su version de partida (los que el
+    agente agrego, quitados): si eso pasa, el agente no pudo haberlo debilitado."""
+    if not origen:
+        return False
+    import tempfile
+    try:
+        r = subprocess.run(["git", "-C", str(cwd), "diff", "--name-status", "-M", origen],
+                           capture_output=True, text=True, timeout=30)
+    except Exception:
+        return False
+    if r.returncode != 0:
+        return False
+    rutas = set()
+    for linea in r.stdout.splitlines():
+        partes = linea.split("\t")
+        for ruta in partes[1:]:
+            ruta = ruta.replace("\\", "/")
+            if (_ES_TEST.search(ruta) or _CONFIG_VALIDACION.search(ruta)
+                    or ruta.rsplit("/", 1)[-1] in _CON_SECCION):
+                rutas.add(ruta)
+    # tests nuevos sin commitear (un conftest.py agregado puede saltar todo)
+    try:
+        sueltos = subprocess.run(["git", "-C", str(cwd), "ls-files", "--others",
+                                  "--exclude-standard"], capture_output=True, text=True,
+                                 timeout=30).stdout.splitlines()
+    except Exception:
+        return False
+    rutas |= {x for x in sueltos if _ES_TEST.search(x) or _CONFIG_VALIDACION.search(x)}
+    with tempfile.TemporaryDirectory(prefix="soou-orig-") as tmp:
+        copia = Path(tmp) / "wt"
+        try:
+            shutil.copytree(cwd, copia, ignore=shutil.ignore_patterns(
+                ".git", "__pycache__", "node_modules", ".venv", "venv"))
+            for ruta in rutas:
+                destino = copia / ruta
+                antes = subprocess.run(["git", "-C", str(cwd), "show", f"{origen}:{ruta}"],
+                                       capture_output=True, timeout=15)
+                if antes.returncode == 0:
+                    destino.parent.mkdir(parents=True, exist_ok=True)
+                    destino.write_bytes(antes.stdout)
+                elif destino.exists():
+                    destino.unlink()
+        except Exception:
+            return False
+        veredicto, _ = _verificacion_de_validadores(_run_validators(str(copia)))
+    return veredicto == "funcional"
+
+
 def _verificacion_de_validadores(resultados) -> tuple:
     """(veredicto, texto). veredicto: "funcional" (al menos una prueba funcional
     aprobada y ningun fallo), "fallo" (algo fallo) o "sin_verificacion_funcional"
@@ -433,10 +489,15 @@ def _validar_y_reparar(wt_path, base, tarea, nivel, run_id, autor, cfg, checkpoi
         if tocados:
             lista = ", ".join(f"{e} {r}" for e, r in tocados[:8])
             print(f"  [!] el agente cambio tests o la configuracion de validacion: {lista}")
-            if veredicto == "funcional":
+            if veredicto == "funcional" and originales_pasan(wt_path, origen):
+                print("  [ok] los tests originales del commit de partida tambien pasan")
+                texto = (f"si: tests cambiados por el agente ({lista}), y los originales "
+                         "del commit de partida tambien pasan. " + texto)
+            elif veredicto == "funcional":
                 veredicto = "sin_verificacion_funcional"
                 texto = ("parcial: tests o validadores existentes cambiados por el agente "
-                         f"({lista}); el verde no prueba la tarea, revisalos. " + texto)
+                         f"({lista}) y los originales no pasan o no se pudieron correr; "
+                         "el verde no prueba la tarea, revisalos. " + texto)
         eventos.emitir(run_id, "validacion", veredicto=veredicto, texto=texto,
                        **({"tests_tocados": [r for _, r in tocados]} if tocados else {}),
                        reparacion=vueltas,

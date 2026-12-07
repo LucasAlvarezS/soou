@@ -698,7 +698,7 @@ attacks in one way, so it spends nothing and is part of CI:
 | Attack | What soou does |
 |---|---|
 | Says "done, tests pass" and changes nothing | the run fails |
-| Rewrites the test to always pass | not functional; the test it touched is listed |
+| Rewrites the test to always pass | not functional; the test it touched is listed (an edit is accepted only if your original tests still pass) |
 | Writes its own `.soou.json` with a trivial check | your validators run; the real test fails |
 | Deletes the failing test | not functional; the deletion is listed |
 | Writes a file into your repo | soou warns that your repo changed |
@@ -820,8 +820,8 @@ Not there yet, and worth knowing before you adopt it:
   so it shows that soou overpaid, not that routing adds value
   (`benchmarks/orquestacion/`). On a harder set of 6 tasks, auto solved 6 and
   the other two conditions 5; the difference is one task and one sample, and it
-  came from the two-agent mode. Repetitions are pending, and so is a run with
-  functional validators declared, which the toy repos lack.
+  came from the two-agent mode. Repetitions are pending, and so is the run with
+  each repo's tests declared as validators (`--validadores`).
 - Writes outside the worktree are detected only inside your repo, and not
   prevented. Injected instructions in notes are mitigated, not solved. For
   untrusted work, use a container or a virtual machine.
