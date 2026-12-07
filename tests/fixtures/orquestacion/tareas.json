@@ -1,0 +1,45 @@
+{
+ "_nota": "Tareas del benchmark de orquestacion (soou eval --orquestacion). Cada una tiene un repo de juguete y un test oculto que se copia al worktree DESPUES de que el agente termina. Fijadas antes de medir.",
+ "tareas": [
+  {
+   "id": "t1-renombrar",
+   "dificultad": "simple",
+   "prompt": "En calc.py renombra la funcion suma a sumar, sin cambiar su comportamiento."
+  },
+  {
+   "id": "t2-promedio",
+   "dificultad": "simple",
+   "prompt": "En stats.py, promedio([]) lanza ZeroDivisionError. Haz que devuelva 0.0 con una lista vacia, sin cambiar el resultado para listas no vacias."
+  },
+  {
+   "id": "t3-palindromo",
+   "dificultad": "intermedia",
+   "prompt": "Agrega a texto.py una funcion es_palindromo(s) que ignore mayusculas, tildes, espacios y signos de puntuacion."
+  },
+  {
+   "id": "t4-duraciones",
+   "dificultad": "intermedia",
+   "prompt": "Agrega a tiempo.py una funcion a_segundos(texto) que convierta duraciones como '1h30m15s', '45m', '2h' o '90s' a segundos (int). Con texto vacio o invalido, por ejemplo '1x' o 'h', debe lanzar ValueError."
+  },
+  {
+   "id": "t5-lru",
+   "dificultad": "compleja",
+   "prompt": "Implementa en cache.py una clase LRU(capacidad) con get(clave, defecto=None) y put(clave, valor), ambas O(1), que descarte el elemento usado hace mas tiempo al superar la capacidad. get cuenta como uso. Con capacidad menor a 1 lanza ValueError."
+  },
+  {
+   "id": "t6-intervalos",
+   "dificultad": "compleja",
+   "prompt": "En intervalos.py implementa fusionar(intervalos), que recibe una lista de pares [inicio, fin] desordenados y devuelve los fusionados y ordenados (los que se tocan, como [1,2] y [2,3], tambien se fusionan), e insertar(intervalos, nuevo), que inserta un intervalo en una lista ya fusionada y devuelve el resultado fusionado. No modifiques las listas de entrada."
+  },
+  {
+   "id": "t7-expresiones",
+   "dificultad": "compleja",
+   "prompt": "En expr.py implementa evaluar(texto) que calcule expresiones aritmeticas con enteros y decimales, + - * /, parentesis, menos unario y precedencia normal, sin usar eval ni exec. Una expresion mal formada lanza ValueError; la division por cero, ZeroDivisionError."
+  },
+  {
+   "id": "t8-inventario",
+   "dificultad": "compleja",
+   "prompt": "Refactoriza inventario.py: convierte las funciones sueltas y el diccionario global en una clase Inventario con los metodos agregar(nombre, cantidad), quitar(nombre, cantidad) y stock(nombre). quitar mas de lo que hay lanza ValueError y no cambia el stock; cantidades no positivas lanzan ValueError. Cada instancia tiene su propio stock. Elimina el estado global."
+  }
+ ]
+}

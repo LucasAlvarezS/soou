@@ -29,6 +29,11 @@ All notable changes to this project are documented here. The format follows
   the set the rules are tuned on; `tests/golden_router_control.json` was
   written before tuning; your own cases go in `eval/router.json`. `--real` uses
   your brain's retrieval.
+- `soou eval --orquestacion --presupuesto USD` compares soou's automatic agent
+  choice with always-cheapest and always-strongest on 8 toy repos with hidden
+  tests, with real agents and a cap on reported cost. First run: every working
+  condition solved 8 of 8, so the tasks are too easy to tell them apart; soou
+  overpaid on two tasks it wrongly called high risk (`benchmarks/orquestacion/`).
 - `soou eval --historial` reports success, error codes, duration and cost per
   mode from your traces, and for write runs the validation, repairs, review and
   your accept or discard decision. Benchmarks are kept apart from real use, and

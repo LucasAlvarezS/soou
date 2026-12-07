@@ -1,0 +1,214 @@
+{
+ "fecha": "2026-12-07",
+ "presupuesto_usd": 7.8,
+ "simulado": false,
+ "condiciones": {
+  "barato": {
+   "reparaciones": 1,
+   "revision_automatica": [],
+   "brain_context": false,
+   "agents": [
+    {
+     "name": "claude-code",
+     "type": "claude"
+    }
+   ],
+   "routing": {
+    "trivial": [
+     "claude-code"
+    ],
+    "contextual": [
+     "claude-code"
+    ],
+    "complex": [
+     "claude-code"
+    ],
+    "ambiguous/high-risk": [
+     "claude-code"
+    ]
+   },
+   "models": {
+    "claude-code": {
+     "trivial": "haiku",
+     "contextual": "haiku",
+     "complex": "haiku",
+     "ambiguous/high-risk": "haiku"
+    }
+   },
+   "reasoning": {}
+  }
+ },
+ "filas": [
+  {
+   "tarea": "t1-renombrar",
+   "dificultad": "simple",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0054,
+   "tokens": 1146,
+   "duracion_s": 10
+  },
+  {
+   "tarea": "t2-promedio",
+   "dificultad": "simple",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0061,
+   "tokens": 1266,
+   "duracion_s": 13
+  },
+  {
+   "tarea": "t3-palindromo",
+   "dificultad": "intermedia",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0064,
+   "tokens": 2691,
+   "duracion_s": 17
+  },
+  {
+   "tarea": "t4-duraciones",
+   "dificultad": "intermedia",
+   "condicion": "barato",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0075,
+   "tokens": 3376,
+   "duracion_s": 21
+  },
+  {
+   "tarea": "t5-lru",
+   "dificultad": "compleja",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0076,
+   "tokens": 2872,
+   "duracion_s": 19
+  },
+  {
+   "tarea": "t6-intervalos",
+   "dificultad": "compleja",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0112,
+   "tokens": 6400,
+   "duracion_s": 35
+  },
+  {
+   "tarea": "t7-expresiones",
+   "dificultad": "compleja",
+   "condicion": "barato",
+   "nivel": "contextual",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.0117,
+   "tokens": 7753,
+   "duracion_s": 41
+  },
+  {
+   "tarea": "t8-inventario",
+   "dificultad": "compleja",
+   "condicion": "barato",
+   "nivel": "ambiguous/high-risk",
+   "agentes": [
+    "claude-code"
+   ],
+   "modelos": [
+    "haiku"
+   ],
+   "intentos": 1,
+   "estado": "ok",
+   "veredicto": "sin_verificacion_funcional",
+   "resuelta": true,
+   "prueba": "OK",
+   "costo_usd": 0.01,
+   "tokens": 4428,
+   "duracion_s": 27
+  }
+ ],
+ "gastado_usd": 0.0659,
+ "resumen": {
+  "barato": {
+   "corridas": 8,
+   "resueltas": 8,
+   "omitidas": 0,
+   "costo_usd": 0.066,
+   "tokens_sin_costo": 0,
+   "duracion_mediana_s": 20.0
+  }
+ }
+}

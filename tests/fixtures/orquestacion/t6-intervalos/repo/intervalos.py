@@ -1,0 +1,1 @@
+"""Intervalos cerrados [inicio, fin]."""

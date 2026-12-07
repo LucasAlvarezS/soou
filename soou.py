@@ -104,7 +104,8 @@ from soou_core.ejecutor import (  # noqa: E402,F401  (re-export)
     cmd_sync,
 )
 from soou_core import espacio, planner, revision, validacion  # noqa: E402,F401
-from soou_core import bench_adversarial, bench_historial, bench_memoria  # noqa: E402
+from soou_core import (bench_adversarial, bench_historial, bench_memoria,  # noqa: E402
+                       bench_orquestacion)
 from soou_core.harness import (  # noqa: E402,F401  (re-export)
     _brain_context,
     _capture_run,
@@ -1293,6 +1294,18 @@ def main():
                    help="con --router: usa el retrieval de tu cerebro (si no, solo el texto)")
     p.add_argument("--memoria", action="store_true",
                    help="compara la memoria de soou con BM25 y con todo el cerebro (sin agentes)")
+    p.add_argument("--orquestacion", action="store_true",
+                   help="eleccion automatica de agente contra barato/fuerte a mano (agentes reales)")
+    p.add_argument("--presupuesto", type=float, metavar="USD",
+                   help="con --orquestacion: tope de costo informado")
+    p.add_argument("--solo", action="append", metavar="CONDICION",
+                   help="con --orquestacion: solo esa condicion (auto, barato, fuerte; repetible)")
+    p.add_argument("--barato", metavar="AGENTE:MODELO",
+                   help="con --orquestacion: fija la condicion barata (p.ej. claude-code:haiku)")
+    p.add_argument("--fuerte", metavar="AGENTE:MODELO",
+                   help="con --orquestacion: fija la condicion fuerte")
+    p.add_argument("--simular", action="store_true",
+                   help="con --orquestacion: agente falso, comprueba el circuito sin cupo")
     p.add_argument("--historial", action="store_true",
                    help="exito, costo, tiempo y decisiones de tus runs reales (sin gastar)")
     p.add_argument("--adversarial", action="store_true",
@@ -1303,6 +1316,7 @@ def main():
                    else bench_memoria.cmd_eval_memoria(a) if a.memoria
                    else bench_adversarial.cmd_eval_adversarial(a) if a.adversarial
                    else bench_historial.cmd_eval_historial(a) if a.historial
+                   else bench_orquestacion.cmd_eval_orquestacion(a) if a.orquestacion
                    else cmd_eval(a))
 
     p = sub.add_parser("uninstall",

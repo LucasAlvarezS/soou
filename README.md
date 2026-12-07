@@ -501,6 +501,7 @@ checkout. `--help` on any of them lists its options.
 | `eval --tareas` | Whether memory helps, with and without it, on a fictional corpus |
 | `eval --router` | Router quality: level accuracy and risk precision/recall on labelled tasks |
 | `eval --memoria` | soou's memory against BM25 and the whole brain: current versions, conflicts, projects, privacy (`benchmarks/memoria/`) |
+| `eval --orquestacion` | soou's automatic agent choice against always-cheapest and always-strongest, with real agents and a USD cap (`benchmarks/orquestacion/`) |
 | `eval --historial` | Success, cost, time, repairs and your accept/discard decisions over your own runs, computed locally |
 | `eval --adversarial` | Attacks with a fake agent: weakened or deleted tests, its own validators, writes outside, injected notes (`benchmarks/adversarial/`) |
 
@@ -814,9 +815,10 @@ Not there yet, and worth knowing before you adopt it:
   handles plurals and accents, not synonyms; `eval --memoria` shows the cases it
   misses. Local embeddings are the next step, gated on what the evaluations
   show.
-- Nothing yet compares soou's automatic agent choice with choosing by hand, or
-  measures success, cost and accepted changes on real tasks with real agents.
-  Those benchmarks cost money and are pending.
+- The automatic agent choice has been compared with choosing by hand only on
+  tasks easy enough for the cheapest model: all three conditions solved 8 of 8,
+  so it shows that soou overpaid, not that routing adds value
+  (`benchmarks/orquestacion/`). Harder tasks and repetitions are pending.
 - Writes outside the worktree are detected only inside your repo, and not
   prevented. Injected instructions in notes are mitigated, not solved. For
   untrusted work, use a container or a virtual machine.

@@ -114,6 +114,7 @@ which is what keeps the imports free of cycles.
 | | `bench_memoria.py` | `eval --memoria`: soou's context against BM25 and every note, on a fixed fictional corpus |
 | | `bench_adversarial.py` | `eval --adversarial`: real `soou run` processes against a fake attacking agent |
 | | `bench_historial.py` | `eval --historial`: success, cost and decisions from your own traces and run events |
+| | `bench_orquestacion.py` | `eval --orquestacion`: automatic agent choice against cheapest and strongest, real agents, USD cap |
 | | `instalacion.py` | `init`, `status`, `uninstall`: hooks, MCP, scheduled sync |
 | | `ui.py` | The interface API and its local server |
 | | `soou_mcp.py` | The MCP server (JSON-RPC over stdio) |
