@@ -210,7 +210,16 @@ def build_adapters() -> list:
                                    model=spec.get("model", "deepseek-chat"),
                                    api_key_env=spec.get("api_key_env", "OPENAI_API_KEY"),
                                    system=spec.get("system")))
-    return out or [agentes.ClaudeAdapter(), agentes.CodexAdapter()]
+    # Sin fallback a los agentes de fabrica: config ya los pone cuando no
+    # declaraste ninguno. Si declaraste agentes y todos son invalidos, volver en
+    # silencio a Claude Code y Codex lanzaba agentes que no elegiste y gastaba tu
+    # cupo (ver errores_de_config y `soou agents`).
+    return out
+
+
+def errores_de_config() -> list:
+    """[(origen, [errores])] de los agentes declarados que no se cargaron."""
+    return _especificaciones()[1]
 
 
 def _agent_status(ad):

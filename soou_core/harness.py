@@ -22,8 +22,8 @@ import os
 import re
 import subprocess
 from soou_core import (agentes, config, contexto, contrato, ejecutor, espacio, eventos,
-                       indice, planner, revision, router, rutas, saneado, validacion,
-                       vigencia, visor)
+                       indice, planner, registro, revision, router, rutas, saneado,
+                       validacion, vigencia, visor)
 
 
 def _brain_context(prompt: str, cwd=None, run_id: str = "", paso: str = "",
@@ -428,6 +428,8 @@ def _cmd_run(args):
     if not run.avail:
         print("[error] no hay agentes disponibles que puedan " + ("escribir." if run.allow_write
               else "leer con una restriccion verificada (mira 'soou agents')."))
+        for origen, errores in registro.errores_de_config():
+            print(f"  [x] {origen}: no se cargo: {'; '.join(errores)}")
         eventos.emitir(run.run_id, "run_fin", estado="fallo", motivo="sin agentes disponibles")
         return
 

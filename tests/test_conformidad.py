@@ -47,6 +47,39 @@ class ManifiestosTests(unittest.TestCase):
         self.assertEqual([a.name for a in ads], ["codex", "mi-acp"], "nombre = archivo")
         self.assertIsInstance(ads[1], acp.AcpAdapter)
 
+    def test_si_todo_lo_declarado_es_invalido_no_hay_agentes_de_fabrica(self):
+        """Antes, si el unico agente declarado era invalido, soou volvia en silencio
+        a Claude Code y Codex: lanzaba agentes que no elegiste y gastaba tu cupo."""
+        ads, (_, malas, _) = self._construir(
+            [{"name": "falso", "type": "cmd", "command": "x", "lectura": "sandbox_so"}])
+        self.assertEqual(ads, [])
+        self.assertTrue(malas and "'lectura'" in malas[0][1][0])
+        with patch.object(config, "load_config", return_value={"agents": [
+                {"name": "falso", "type": "cmd", "command": "x", "lectura": "sandbox_so"}]}):
+            self.assertTrue(registro.errores_de_config())
+
+    def test_un_run_con_la_config_rota_no_lanza_nada_y_explica_por_que(self):
+        from soou_core import harness
+        import argparse
+        import contextlib
+        import io
+        rota = {"name": "falso", "type": "cmd", "command": "x", "lectura": "sandbox_so"}
+        cfg = {**config.load_config(), "agents": [rota]}
+        out = io.StringIO()
+        with patch.object(config, "load_config", return_value=cfg), \
+                patch.object(harness.indice, "load_notes", return_value=[]), \
+                patch.object(harness.ejecutor, "intentar") as intentar, \
+                contextlib.redirect_stdout(out):
+            harness._cmd_run(argparse.Namespace(task=["explica", "el", "router"], write=False,
+                                                no_brain=True, plan=False, dry=False,
+                                                run_id="run-20261207-000000-cafe",
+                                                origen="cli", resume=None))
+        intentar.assert_not_called()
+        texto = out.getvalue()
+        self.assertIn("no hay agentes disponibles", texto)
+        self.assertIn("agents[0]: no se cargo", texto)
+        self.assertNotIn("claude-code", texto.split("routing")[-1].split("\n")[0])
+
     def test_los_invalidos_no_se_construyen_y_se_explican(self):
         self._manifiesto("roto.json", "{ no es json")
         self._manifiesto("sin-comando.json", {"type": "cmd"})
