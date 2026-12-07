@@ -200,6 +200,10 @@ def resumen(run_id: str, filas: list | None = None, ahora: float | None = None) 
                 r["pasos"][i]["estado"] = e.get("estado", "")
         elif t == "worktree":
             r["rama"], r["wt"], r["root"] = e.get("rama", ""), e.get("wt", ""), e.get("root", "")
+            if e.get("base"):              # commit de partida: contra el se valida
+                r["base"] = e["base"]
+            if e.get("huella"):            # estado del repo del usuario al empezar
+                r["huella"] = e["huella"]
         elif t == "agente_inicio":
             r["agente"], r["modelo"] = e.get("agente", ""), e.get("modelo") or ""
             r["fase"] = f"{r['agente']} trabajando"

@@ -173,7 +173,8 @@ def _preparar_plan(prompt, subs, notes, cfg, wt, start, run_id):
         eventos.emitir(run_id, "reanudado", desde=start + 1, tarea=prompt)
         if not any(e.get("tipo") == "plan" for e in eventos.leer(run_id)):
             eventos.emitir(run_id, "plan", subtareas=subs)
-    eventos.emitir(run_id, "worktree", rama=branch, wt=wt_path, root=root)
+    eventos.emitir(run_id, "worktree", rama=branch, wt=wt_path, root=root,
+                   base=state.get("base"), huella=espacio.huella_repo(root))
     return plan
 
 
@@ -319,7 +320,8 @@ def _cerrar_plan(plan: _Plan, ok_all: bool, veredicto: str):
     _sugerir_decision(run_id, root, wt_path, branch)
     eventos.emitir(run_id, "run_fin", estado=_estado_final(veredicto, rev),
                    decision_pendiente=True, veredicto=veredicto,
-                   revision=rev["veredicto"] if rev else None, **plan.rama)
+                   revision=rev["veredicto"] if rev else None, **plan.rama,
+                   **_repo_tocado(run_id, root))
 
 
 def _etiquetas(modelo, reasoning) -> str:
@@ -601,7 +603,8 @@ def _abrir_worktree(run: _Run, req):
         eventos.emitir(run.run_id, "run_fin", estado="fallo", motivo="no se pudo crear worktree")
         return None
     req.workspace = wt_path
-    eventos.emitir(run.run_id, "worktree", rama=branch, wt=wt_path, root=root)
+    eventos.emitir(run.run_id, "worktree", rama=branch, wt=wt_path, root=root,
+                   base=espacio.base_de(wt_path), huella=espacio.huella_repo(root))
     print(f"[run] worktree aparte: rama {branch}")
     return root, wt_path, branch
 
@@ -647,7 +650,8 @@ def _cerrar_escritura(run: _Run, res, wt):
         eventos.emitir(run.run_id, "run_fin", estado="fallo", motivo="todos los agentes fallaron")
         return
     _resultados, veredicto, verificado, _vueltas = validacion._validar_y_reparar(
-        wt_path, None, run.prompt, run.level, run.run_id, res.agente, run.cfg)
+        wt_path, eventos.resumen(run.run_id).get("base"), run.prompt, run.level, run.run_id,
+        res.agente, run.cfg)
     ejecutor._traza({"gen_ai.operation.name": "validate", "soou.branch": branch,
                      "soou.run_id": run.run_id, "soou.status": veredicto,
                      "soou.reason": verificado})
@@ -667,7 +671,20 @@ def _cerrar_escritura(run: _Run, res, wt):
     eventos.emitir(run.run_id, "run_fin", estado=_estado_final(veredicto, rev),
                    decision_pendiente=True, veredicto=veredicto,
                    revision=rev["veredicto"] if rev else None,
-                   rama=branch, wt=wt_path, root=root)
+                   rama=branch, wt=wt_path, root=root, **_repo_tocado(run.run_id, root))
+
+
+def _repo_tocado(run_id, root) -> dict:
+    """Si tu repo cambio mientras el run trabajaba (fuera de su worktree), lo
+    dice. soou no sabe QUIEN lo cambio: pudiste ser tu; un agente con acceso a
+    rutas absolutas tambien puede. Devuelve {"repo_cambiado": [...]} o {}."""
+    cambios = espacio.cambios_en_repo(root, eventos.resumen(run_id).get("huella"))
+    if not cambios:
+        return {}
+    print(f"  [!] tu repo cambio durante el run, fuera del worktree ({len(cambios)}): "
+          + ", ".join(cambios[:6]) + (" ..." if len(cambios) > 6 else ""))
+    print("      si no fuiste tu, lo escribio el agente: revisalo antes de aceptar.")
+    return {"repo_cambiado": cambios[:50]}
 
 
 def _sugerir_decision(run_id, root, wt_path, branch):

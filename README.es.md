@@ -453,6 +453,7 @@ Instalado es `soou COMANDO`; desde un checkout, `python soou.py COMANDO`. Con
 | `eval --tareas` | Si la memoria ayuda, con y sin ella, sobre un corpus inventado |
 | `eval --router` | Calidad del router: exactitud del nivel y precisión/recall del riesgo sobre tareas etiquetadas |
 | `eval --memoria` | La memoria de soou contra BM25 y contra el cerebro entero: versiones vigentes, conflictos, proyectos, privacidad (`benchmarks/memoria/`) |
+| `eval --adversarial` | Ataques con un agente falso: tests debilitados o borrados, validadores propios, escritura fuera, notas inyectadas (`benchmarks/adversarial/`) |
 
 | Instalación y mantenimiento | Para qué |
 |---|---|

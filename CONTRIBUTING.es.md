@@ -113,6 +113,7 @@ abajo, y eso es lo que mantiene las importaciones sin ciclos.
 | | `conformidad.py` | `agents --conformance`: prueba un agente a través del ejecutor |
 | | `evaluacion.py` | `eval --tareas`: el valor de la memoria sobre el corpus inventado, con y sin ella |
 | | `bench_memoria.py` | `eval --memoria`: el contexto de soou contra BM25 y todas las notas, sobre un corpus inventado fijo |
+| | `bench_adversarial.py` | `eval --adversarial`: procesos reales de `soou run` contra un agente falso que ataca |
 | | `instalacion.py` | `init`, `status`, `uninstall`: hooks, MCP, sync programado |
 | | `ui.py` | La API de la interfaz y su servidor local |
 | | `soou_mcp.py` | El servidor MCP (JSON-RPC por stdio) |

@@ -74,3 +74,42 @@ def descartar(root, wt_path, branch) -> None:
     subprocess.run(["git", "-C", root, "worktree", "remove", "--force", wt_path],
                    capture_output=True)
     subprocess.run(["git", "-C", root, "branch", "-D", branch], capture_output=True)
+
+
+def base_de(wt_path) -> str | None:
+    """Commit de partida del run (HEAD del worktree recien creado)."""
+    try:
+        r = subprocess.run(["git", "-C", str(wt_path), "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=15)
+        return r.stdout.strip() or None
+    except Exception:
+        return None
+
+
+def huella_repo(root) -> dict:
+    """Estado del repo del usuario al empezar el run: HEAD y archivos con cambios.
+    Sirve para notar si algo escribio en el repo, fuera del worktree, mientras el
+    run trabajaba (un agente con acceso a rutas absolutas puede hacerlo)."""
+    try:
+        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, timeout=15).stdout.strip()
+        estado = subprocess.run(["git", "-C", str(root), "status", "--porcelain",
+                                 "--untracked-files=all"],
+                                capture_output=True, text=True, timeout=30).stdout
+        return {"head": head, "estado": sorted(l for l in estado.splitlines() if l.strip())}
+    except Exception:
+        return {}
+
+
+def cambios_en_repo(root, huella: dict | None) -> list:
+    """Lineas de `git status` del repo del usuario que no estaban al empezar el
+    run (y un aviso si cambio su HEAD). No dice QUIEN cambio: pudiste ser tu."""
+    if not huella:
+        return []
+    ahora = huella_repo(root)
+    if not ahora:
+        return []
+    nuevas = sorted(set(ahora["estado"]) - set(huella.get("estado") or []))
+    if ahora["head"] != huella.get("head"):
+        nuevas.insert(0, f"HEAD {str(huella.get('head'))[:10]} -> {ahora['head'][:10]}")
+    return nuevas

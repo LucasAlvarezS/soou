@@ -14,7 +14,7 @@ import sys
 from soou_core import contrato, ejecutor, espacio, eventos
 
 
-def _run_validators(cwd, base=None, detalle: dict | None = None):
+def _run_validators(cwd, base=None, detalle: dict | None = None, origen: str | None = None):
     """Validadores detectables sobre el worktree. Devuelve [(nombre, ok, resumen)]
     con ok = True (aprobado), False (fallo) o None (no se pudo ejecutar). Con
     `detalle`, guarda ahi la cola completa de la salida de cada validador que
@@ -28,10 +28,10 @@ def _run_validators(cwd, base=None, detalle: dict | None = None):
     with tempfile.TemporaryDirectory(prefix="soou-pyc-") as cache:
         env = _entorno_validador()
         env["PYTHONPYCACHEPREFIX"] = cache
-        return _correr_validadores(cwd, base, detalle, env)
+        return _correr_validadores(cwd, base, detalle, env, origen)
 
 
-def _correr_validadores(cwd, base, detalle, env):
+def _correr_validadores(cwd, base, detalle, env, origen=None):
     checks = []
     try:
         # con checkpoints por paso el trabajo ya esta commiteado: se compara contra
@@ -58,7 +58,7 @@ def _correr_validadores(cwd, base, detalle, env):
                 detalle["py compile"] = (c.stdout + c.stderr).strip()[-SALIDA_FALLO:]
         except Exception as e:
             checks.append(_con_clase(("py compile", False, str(e)[:200]), "basica"))
-    for v in _detectar_validadores(cwd):
+    for v in _detectar_validadores(cwd, origen):
         nombre, argv, motivo = v
         clase = clase_de(v)
 
@@ -100,7 +100,25 @@ def _entorno_validador() -> dict:
     return env
 
 
-def _detectar_validadores(cwd) -> list:
+def _leer(cwd, ruta: str, origen: str | None) -> str | None:
+    """Texto de un archivo del repo: del commit de partida si se da `origen`
+    (lo que el usuario tenia, no lo que dejo el agente), si no del worktree."""
+    if origen:
+        try:
+            r = subprocess.run(["git", "-C", str(cwd), "show", f"{origen}:{ruta}"],
+                               capture_output=True, text=True, timeout=15,
+                               encoding="utf-8", errors="replace")
+            return r.stdout if r.returncode == 0 else None
+        except Exception:
+            return None
+    f = Path(cwd) / ruta
+    try:
+        return f.read_text(encoding="utf-8", errors="ignore") if f.exists() else None
+    except OSError:
+        return None
+
+
+def _detectar_validadores(cwd, origen: str | None = None) -> list:
     """Tests/lint REALES del proyecto: [(nombre, argv | None, motivo)].
 
     Orden: lo que declare el repo en .soou.json manda; si no hay, se autodetecta
@@ -109,16 +127,21 @@ def _detectar_validadores(cwd) -> list:
     fallar: el worktree no trae dependencias instaladas.
 
     Cada validador sale con su clase (clase_de): la autodeteccion sabe que crea, y
-    en .soou.json se declara con "kind" (ver _declarados)."""
+    en .soou.json se declara con "kind" (ver _declarados).
+
+    Con `origen` (el commit de partida del run), .soou.json, package.json y el
+    Makefile se leen de ese commit: el worktree lo controla el agente, y un agente
+    que escribia su propio .soou.json con un validador trivial "funcional"
+    sellaba como comprobado un cambio roto."""
     p = Path(cwd)
-    decl = p / ".soou.json"
-    if decl.exists():
+    decl = _leer(cwd, ".soou.json", origen)
+    if decl is not None:
         return _declarados(decl)
     out = []
-    pkg = p / "package.json"
-    if pkg.exists():
+    pkg = _leer(cwd, "package.json", origen)
+    if pkg is not None:
         try:
-            scripts = json.loads(pkg.read_text(encoding="utf-8")).get("scripts") or {}
+            scripts = json.loads(pkg).get("scripts") or {}
         except Exception:
             scripts = {}
         npm = shutil.which("npm")
@@ -157,8 +180,8 @@ def _detectar_validadores(cwd) -> list:
     if (p / "go.mod").exists():
         g = shutil.which("go")
         out.append(("go test", [g, "test", "./..."] if g else None, "go no esta en el PATH"))
-    mk = p / "Makefile"
-    if not out and mk.exists() and re.search(r"^test:", mk.read_text(errors="ignore"), re.M):
+    mk = _leer(cwd, "Makefile", origen)
+    if not out and mk is not None and re.search(r"^test:", mk, re.M):
         m = shutil.which("make")
         out.append(("make test", [m, "test"] if m else None, "make no esta en el PATH"))
     return out
@@ -229,7 +252,7 @@ def clase_de_comando(cmd: str) -> str:
     return "estatica"
 
 
-def _declarados(decl: Path) -> list:
+def _declarados(texto: str) -> list:
     """Validadores de .soou.json. Cada uno es un comando en texto o un objeto:
 
         {"validators": ["pytest",
@@ -240,7 +263,7 @@ def _declarados(decl: Path) -> list:
     clase_de_comando. Un kind desconocido no se adivina: el validador se reporta
     como no ejecutado con el motivo."""
     try:
-        cmds = json.loads(decl.read_text(encoding="utf-8")).get("validators") or []
+        cmds = json.loads(texto).get("validators") or []
     except Exception as e:
         return [_con_clase((".soou.json", None, f"ilegible ({e})"), "estatica")]
     out = []
@@ -276,6 +299,70 @@ def partir_comando(cmd: str) -> list:
         return shlex.split(cmd)
     partes = shlex.split(cmd, posix=False)
     return [x[1:-1] if len(x) >= 2 and x[0] == x[-1] and x[0] in "\"'" else x for x in partes]
+
+
+# Archivos que deciden si "los tests pasan": tests existentes y la configuracion
+# de los validadores. Si el agente los modifica o borra, un verde no prueba nada:
+# puede haber debilitado el test (assertTrue(True)), borrado el que fallaba o
+# cambiado el script de test. Agregar tests NUEVOS es normal y no cuenta.
+_ES_TEST = re.compile(
+    r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|"
+    r"\.(test|spec)\.[jt]sx?$|(^|/)conftest\.py$", re.I)
+_CONFIG_VALIDACION = re.compile(
+    r"(^|/)(\.soou\.json|Makefile|pytest\.ini|tox\.ini|noxfile\.py|"
+    r"jest\.config\.[^/]+|vitest\.config\.[^/]+)$")
+# archivos que se tocan seguido por otros motivos (dependencias, metadatos):
+# solo cuenta si cambio la parte que decide como corren las pruebas
+_CON_SECCION = {"package.json", "pyproject.toml", "setup.cfg"}
+
+
+def _seccion_de_pruebas(ruta: str, texto: str | None):
+    """La parte de un archivo que decide como corren las pruebas."""
+    if texto is None:
+        return None
+    nombre = ruta.rsplit("/", 1)[-1]
+    if nombre == "package.json":
+        try:
+            return json.dumps(json.loads(texto).get("scripts") or {}, sort_keys=True)
+        except Exception:
+            return texto
+    cabecera = "[tool.pytest" if nombre == "pyproject.toml" else "[tool:pytest]"
+    dentro, out = False, []
+    for linea in texto.splitlines():
+        if linea.strip().startswith("["):
+            dentro = linea.strip().startswith(cabecera)
+        if dentro:
+            out.append(linea.rstrip())
+    return "\n".join(out)
+
+
+def tocados_de_validacion(cwd, origen: str | None) -> list:
+    """[(estado, ruta)] de tests existentes o configuracion de validacion que el
+    agente modifico (M), borro (D) o renombro (R) respecto del commit de partida,
+    incluidos los cambios sin commitear."""
+    if not origen:
+        return []
+    try:
+        r = subprocess.run(["git", "-C", str(cwd), "diff", "--name-status", "-M", origen],
+                           capture_output=True, text=True, timeout=30)
+    except Exception:
+        return []
+    out = []
+    for linea in r.stdout.splitlines():
+        partes = linea.split("\t")
+        if len(partes) < 2:
+            continue
+        estado, ruta = partes[0][:1], partes[1].replace("\\", "/")
+        if estado not in "MDR":
+            continue
+        if ruta.rsplit("/", 1)[-1] in _CON_SECCION:
+            antes = _seccion_de_pruebas(ruta, _leer(cwd, ruta, origen))
+            if estado == "M" and antes == _seccion_de_pruebas(ruta, _leer(cwd, ruta, None)):
+                continue
+            out.append((estado, ruta))
+        elif _ES_TEST.search(ruta) or _CONFIG_VALIDACION.search(ruta):
+            out.append((estado, ruta))
+    return out
 
 
 def _verificacion_de_validadores(resultados) -> tuple:
@@ -333,13 +420,25 @@ def _validar_y_reparar(wt_path, base, tarea, nivel, run_id, autor, cfg, checkpoi
     el fallo no es suyo no deja cambios y el bucle termina."""
     maximo = _reparaciones(cfg)
     vueltas = 0
+    # el commit de partida del RUN (no el de esta vuelta): contra el se leen los
+    # validadores del usuario y se miran los tests que el agente toco
+    origen = (eventos.resumen(run_id).get("base") if run_id else None) or base
     while True:
         detalle = {}
         print("\n[validación]" + (f" (tras la reparación {vueltas})" if vueltas else ""))
-        resultados = list(_run_validators(wt_path, base, detalle=detalle))
+        resultados = list(_run_validators(wt_path, base, detalle=detalle, origen=origen))
         _imprimir_validadores(resultados)
         veredicto, texto = _verificacion_de_validadores(resultados)
+        tocados = tocados_de_validacion(wt_path, origen)
+        if tocados:
+            lista = ", ".join(f"{e} {r}" for e, r in tocados[:8])
+            print(f"  [!] el agente cambio tests o la configuracion de validacion: {lista}")
+            if veredicto == "funcional":
+                veredicto = "sin_verificacion_funcional"
+                texto = ("parcial: tests o validadores existentes cambiados por el agente "
+                         f"({lista}); el verde no prueba la tarea, revisalos. " + texto)
         eventos.emitir(run_id, "validacion", veredicto=veredicto, texto=texto,
+                       **({"tests_tocados": [r for _, r in tocados]} if tocados else {}),
                        reparacion=vueltas,
                        checks=[[n, ok_, b[:200]] for n, ok_, b in resultados])
         if veredicto != "fallo" or vueltas >= maximo:
