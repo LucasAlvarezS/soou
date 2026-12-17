@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added: Orca plugin
+
+- `integrations/orca/` is an Orca plugin: when an agent Orca runs finishes its
+  turn it runs `soou sync` (grouped, at most one every 2 minutes by default),
+  and the status bar shows soou's status line with the last sync's result. It
+  only triggers `soou sync`, which keeps deciding what is captured. Tests run
+  with `orca plugin test integrations/orca`.
+- The plugin's sidebar panel shows the brain (notes, links, coverage and a small
+  graph of the 60 most linked notes), each agent's sessions and tokens in Orca
+  over the last 24 hours, and what the last syncs brought. Its data comes from
+  the new `soou panel`, which prints that summary as JSON; private notes count
+  in the totals but their names are left out.
+
 ### Added: measuring soou against alternatives
 
 - `soou eval --memoria` asks the same questions to soou's context package, to a

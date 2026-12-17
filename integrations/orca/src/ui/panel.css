@@ -1,0 +1,941 @@
+/* El diseño de la app de soou (ui/index.html): Swiss, etiquetas mono en mayusculas, divisores
+   finos, relieve neumorfico suave y acento rojo. Claro = el gris de la app; oscuro = su bloque
+   "terminal" carbon. "Auto" sigue a Orca (html.dark); data-theme fuerza uno u otro. */
+
+:root {
+  --bg: oklch(0.915 0.004 255);
+  --sink: oklch(0.895 0.004 255);
+  --raised: oklch(0.935 0.004 255);
+  --text: oklch(0.245 0.01 260);
+  --dim: oklch(0.475 0.01 260);
+  --faint: oklch(0.605 0.01 260);
+  --line: oklch(0.245 0.01 260 / 0.11);
+  --line-soft: oklch(0.245 0.01 260 / 0.06);
+  --accent: oklch(0.555 0.205 27);
+  --ink-chart: oklch(0.3 0.01 260);
+  --lift: 3px 3px 7px oklch(0.4 0.02 260 / 0.14), -3px -3px 6px oklch(1 0 0 / 0.88);
+  --press: inset 2px 2px 5px oklch(0.4 0.02 260 / 0.16), inset -2px -2px 5px oklch(1 0 0 / 0.92);
+  /* estados: los de la app (verde vivo, ambar, rojo) con su pastel para badges */
+  --working: oklch(0.6 0.15 150);
+  --waiting: oklch(0.62 0.14 75);
+  --failed: oklch(0.555 0.205 27);
+  --done: oklch(0.62 0.01 260);
+  --read: oklch(0.6 0.14 250);
+  --learn: oklch(0.6 0.15 150);
+  --py-bg: #fbf3db;
+  --py-tx: #8a5b00;
+  --pg-bg: #edf3ec;
+  --pg-tx: #346538;
+  /* verticales del grafo: slots 1-3 validados (paleta dataviz, modo claro) + gris "otras" */
+  --v0: #257de0;
+  --v1: #f47230;
+  --v2: #00b894;
+  --vo: oklch(0.7 0.008 260);
+  --sans: 'Switzer', ui-sans-serif, 'Helvetica Neue', 'Segoe UI', sans-serif;
+  --mono: 'Spline Sans Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color-scheme: light;
+}
+
+html.dark:not([data-theme='light']),
+html[data-theme='dark'] {
+  --bg: oklch(0.235 0.012 262);
+  --sink: oklch(0.205 0.012 262);
+  --raised: oklch(0.275 0.012 262);
+  --text: oklch(0.9 0.008 260);
+  --dim: oklch(0.72 0.012 260);
+  --faint: oklch(0.58 0.012 260);
+  --line: oklch(1 0 0 / 0.1);
+  --line-soft: oklch(1 0 0 / 0.06);
+  --accent: oklch(0.66 0.19 27);
+  --ink-chart: oklch(0.86 0.01 260);
+  --lift: 0 1px 0 oklch(1 0 0 / 0.05) inset, 0 6px 14px oklch(0 0 0 / 0.25);
+  --press: inset 0 1px 3px oklch(0 0 0 / 0.35);
+  --working: oklch(0.8 0.13 150);
+  --waiting: oklch(0.8 0.13 80);
+  --failed: oklch(0.7 0.17 27);
+  --done: oklch(0.55 0.012 260);
+  --read: oklch(0.74 0.12 250);
+  --learn: oklch(0.8 0.13 150);
+  --py-bg: oklch(0.8 0.13 80 / 0.16);
+  --py-tx: oklch(0.85 0.11 80);
+  --pg-bg: oklch(0.8 0.13 150 / 0.14);
+  --pg-tx: oklch(0.85 0.1 150);
+  --v0: #338ced;
+  --v1: #e76624;
+  --v2: #00a888;
+  --vo: oklch(0.45 0.01 260);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  padding: 12px 14px 8px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ---------- cabecera ---------- */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.brand {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.brand span {
+  margin-left: 7px;
+  font: 9.5px var(--mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--sink);
+  box-shadow: var(--press);
+}
+
+.seg button {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  font: 10.5px var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.seg button.on {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--lift);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--dim);
+  box-shadow: var(--lift);
+}
+
+.icon:active {
+  box-shadow: var(--press);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 9px;
+  background: var(--sink);
+  box-shadow: var(--press);
+  font: 11px/1.4 var(--mono);
+  color: var(--dim);
+}
+
+/* ---------- tarjetas de actividad ---------- */
+.cards {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.card {
+  min-width: 0;
+  padding: 8px 10px 6px;
+  border-radius: 11px;
+  background: var(--bg);
+  box-shadow: var(--lift);
+}
+
+.k,
+h2 {
+  font: 500 9.5px var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.card .v {
+  margin-top: 1px;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.card .m {
+  margin-bottom: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 10px var(--mono);
+  color: var(--faint);
+}
+
+.area .flat {
+  stroke: var(--line);
+}
+
+.area {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.area .fill {
+  fill: color-mix(in oklch, var(--ink-chart) 14%, transparent);
+}
+
+.area .stroke {
+  fill: none;
+  stroke: var(--ink-chart);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.area .now {
+  fill: var(--accent);
+}
+
+.area .hit rect {
+  fill: transparent;
+}
+
+.area .hit line,
+.area .hit circle {
+  opacity: 0;
+}
+
+.area .hit line {
+  stroke: var(--faint);
+  stroke-width: 0.6;
+}
+
+.area .hit circle {
+  fill: var(--bg);
+  stroke: var(--ink-chart);
+  stroke-width: 1.3;
+}
+
+.area .hit:hover line,
+.area .hit:hover circle {
+  opacity: 1;
+}
+
+/* ---------- secciones ---------- */
+section {
+  padding: 11px 0 2px;
+  border-top: 1px solid var(--line);
+}
+
+.h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.aside,
+.foot,
+.muted {
+  font: 10.5px var(--mono);
+  color: var(--faint);
+}
+
+.foot {
+  margin: 8px 0 10px;
+}
+
+.foot b {
+  color: var(--dim);
+  font-weight: 500;
+}
+
+.warn {
+  margin: 6px 0 10px;
+  font: 11px/1.45 var(--mono);
+  color: var(--failed);
+}
+
+/* ledger: la rejilla Swiss de la app, con divisores finos */
+.ledger {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.metric {
+  padding: 0 8px;
+}
+
+.metric:first-child {
+  padding-left: 0;
+}
+
+.metric + .metric {
+  border-left: 1px solid var(--line-soft);
+}
+
+.metric .k {
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.metric .v {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.graphwrap,
+.mapwrap {
+  border-radius: 12px;
+  background: var(--sink);
+  box-shadow: var(--press);
+  overflow: hidden;
+}
+
+.graph,
+.map {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.graph .edges line {
+  stroke: color-mix(in oklch, var(--text) 22%, transparent);
+  stroke-width: 0.6;
+}
+
+.graph circle {
+  stroke: color-mix(in oklch, var(--text) 35%, transparent);
+  stroke-width: 0.6;
+}
+
+.graph circle:hover {
+  stroke: var(--text);
+  stroke-width: 1.2;
+}
+
+.v0 { fill: var(--v0); background: var(--v0); }
+.v1 { fill: var(--v1); background: var(--v1); }
+.v2 { fill: var(--v2); background: var(--v2); }
+.vo { fill: var(--vo); background: var(--vo); }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  margin: 7px 0 3px;
+  font: 10px var(--mono);
+  color: var(--dim);
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend b {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.legend i.flow {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+/* ---------- agentes: uso ---------- */
+.rows {
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 56px auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.who {
+  min-width: 0;
+}
+
+.who b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.who span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 10.5px var(--mono);
+  color: var(--faint);
+}
+
+.who em {
+  font-style: normal;
+  color: var(--working);
+}
+
+.spark {
+  width: 56px;
+  height: 18px;
+}
+
+.spark polyline,
+.spark .flat {
+  fill: none;
+  stroke: var(--ink-chart);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+
+.spark .flat {
+  stroke: var(--line);
+}
+
+.row.live .spark polyline {
+  stroke: var(--working);
+}
+
+.num {
+  text-align: right;
+}
+
+.num b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.num span {
+  font: 9.5px var(--mono);
+  color: var(--faint);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--done);
+  flex: none;
+}
+
+.dot.working {
+  background: var(--working);
+  animation: pulse 2.4s ease-out infinite;
+}
+
+.dot.waiting {
+  background: var(--waiting);
+}
+
+.dot.failed {
+  background: var(--failed);
+}
+
+.dot.idle {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--done);
+}
+
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--working) 45%, transparent); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ---------- agentes: mapa de orquestacion ---------- */
+.map .edge {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.map .edge.busy,
+.map .edge.working {
+  stroke: color-mix(in oklch, var(--working) 55%, transparent);
+}
+
+.map .edge.waiting {
+  stroke: color-mix(in oklch, var(--waiting) 50%, transparent);
+  stroke-dasharray: 3 3;
+}
+
+.map .edge.sub {
+  stroke-dasharray: 2 2;
+}
+
+.map .hub circle {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+.map .hub text {
+  font: 600 9.5px var(--sans);
+  fill: var(--text);
+}
+
+.map .group {
+  fill: var(--bg);
+  stroke: var(--dim);
+  stroke-width: 1.2;
+}
+
+.map .group.run {
+  stroke: var(--accent);
+}
+
+.map .node {
+  stroke: var(--sink);
+  stroke-width: 1.5;
+  fill: var(--done);
+}
+
+.map .node.working { fill: var(--working); }
+.map .node.waiting { fill: var(--waiting); }
+.map .node.failed { fill: var(--failed); }
+.map .node.idle { fill: var(--sink); stroke: var(--done); stroke-width: 1.2; }
+.map .node.subagent { fill: var(--read); stroke-width: 1; }
+
+.map .halo {
+  fill: none;
+  stroke-width: 1.2;
+}
+
+.map .halo.working { stroke: var(--working); }
+.map .halo.waiting { stroke: var(--waiting); }
+
+.map .particle.read { fill: var(--read); }
+.map .particle.learn { fill: var(--learn); }
+
+.still .map .particle,
+.still .map .halo {
+  display: none;
+}
+
+.still .dot.working {
+  animation: none;
+}
+
+.map .lbl {
+  font: 600 8.5px var(--sans);
+  fill: var(--text);
+}
+
+.map .lbl .det {
+  font: 400 7.5px var(--mono);
+  fill: var(--faint);
+}
+
+.map .glbl {
+  font: 500 7.5px var(--mono);
+  letter-spacing: 0.04em;
+  fill: var(--dim);
+}
+
+.map .empty {
+  font: 10.5px var(--mono);
+  fill: var(--faint);
+}
+
+.flow.read { background: var(--read); }
+.flow.learn { background: var(--learn); }
+
+.livelist {
+  list-style: none;
+  margin-top: 4px;
+}
+
+.livelist li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.livelist b {
+  font-weight: 600;
+}
+
+.livelist .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.livelist .gname {
+  margin-left: auto;
+  font: 9px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.livelist .tag {
+  margin-left: 0;
+}
+
+.livelist .more {
+  font: 10px var(--mono);
+  color: var(--faint);
+}
+
+.tag,
+.badge {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--sink);
+  font: 500 8.5px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.badge.warn {
+  margin: 0 0 0 6px;
+  background: var(--py-bg);
+  color: var(--py-tx);
+}
+
+/* ---------- sincronizado ---------- */
+.btn {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--lift);
+  font: 10.5px var(--mono);
+  color: var(--text);
+}
+
+.btn:active {
+  box-shadow: var(--press);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
+.kv span {
+  color: var(--dim);
+}
+
+.kv b {
+  font-weight: 500;
+  text-align: right;
+}
+
+.sub {
+  margin: 12px 0 4px;
+  font: 9.5px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.notes {
+  list-style: none;
+}
+
+.notes li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font: 11px var(--mono);
+  color: var(--dim);
+}
+
+.notes li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+code {
+  font: 11.5px var(--mono);
+}
+
+p {
+  margin: 6px 0;
+}
+
+/* ---------- sync en una fila ---------- */
+.syncrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.syncinfo {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* El texto cede espacio (con …) antes que montarse sobre el boton. */
+.syncinfo .when {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.syncinfo b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.syncrow .btn {
+  flex: none;
+  line-height: 1.4;
+}
+
+.syncinfo .badge.warn {
+  margin: 0;
+}
+
+/* ---------- nodos interactivos ---------- */
+.graphwrap {
+  position: relative;
+}
+
+.graph circle[data-i],
+.map .go {
+  cursor: pointer;
+  outline: none;
+}
+
+.graph circle,
+.graph .edges line {
+  transition: opacity 0.15s;
+}
+
+/* Hover o seleccion: lo cercano queda, el resto se atenua. */
+.graph.hovering circle:not(.hv),
+.graph.focus:not(.hovering) circle:not(.sel):not(.nb) {
+  opacity: 0.22;
+}
+
+.graph.hovering .edges line:not(.hv),
+.graph.focus:not(.hovering) .edges line:not(.on) {
+  opacity: 0.12;
+}
+
+.graph .edges line.hv,
+.graph .edges line.on {
+  stroke: var(--accent);
+  stroke-width: 0.9;
+}
+
+.graph circle.sel {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.graph circle:focus-visible,
+.map .go:focus-visible {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.map .go:hover circle,
+.map circle.go:hover,
+.map g.go:hover rect {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+/* La ficha va sobre las tarjetas (o sobre el grafo si no hay): el panel no cambia de alto. */
+.ncard {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--bg);
+  box-shadow: var(--lift), inset 0 0 0 1px var(--line);
+}
+
+.graphwrap .ncard {
+  inset: auto 8px 8px;
+  max-height: calc(100% - 16px);
+  overflow: auto;
+}
+
+.ncard-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ncard-h b {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ncard .x {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.ncard .nm {
+  font: 9.5px var(--mono);
+  color: var(--faint);
+}
+
+.ncard .ex {
+  display: -webkit-box;
+  margin: 6px 0;
+  overflow: hidden;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+.nl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.nl > span {
+  flex: none;
+  width: 46px;
+  white-space: nowrap;
+  font: 8.5px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.chip {
+  flex: none;
+  max-width: 120px;
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sink);
+  font: 9.5px var(--mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+
+.chip:hover {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nl .more {
+  flex: none;
+  font: 9.5px var(--mono);
+  color: var(--faint);
+}

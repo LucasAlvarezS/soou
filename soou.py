@@ -52,6 +52,7 @@ if str(CODE_DIR) not in sys.path:
 from soou_core import rutas  # noqa: E402  (rutas de datos: UNICO lugar)
 from soou_core.rutas import _data_root  # noqa: E402,F401  (re-export)
 from soou_core import ui  # noqa: E402
+from soou_core import panel  # noqa: E402
 from soou_core.ui import (  # noqa: E402,F401  (re-export)
     BrainUIApi,
     _crear_servidor_ui,
@@ -1249,6 +1250,10 @@ def main():
 
     p = sub.add_parser("statusline", help="una linea de estado para la statusLine de Claude Code")
     p.set_defaults(func=visor.cmd_statusline)
+
+    p = sub.add_parser("panel", help="resumen del cerebro en JSON para paneles (plugin de Orca)")
+    p.add_argument("--nota", help="en vez del resumen, la ficha de una nota (extracto y vecinos)")
+    p.set_defaults(func=panel.cmd_panel)
 
     p = sub.add_parser("consultas", help="que consultaron los agentes al cerebro y que recibieron")
     p.add_argument("--dias", type=int, default=7)

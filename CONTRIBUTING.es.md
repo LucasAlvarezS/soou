@@ -118,6 +118,7 @@ abajo, y eso es lo que mantiene las importaciones sin ciclos.
 | | `bench_orquestacion.py` | `eval --orquestacion`: elección automática de agente contra el más barato y el más capaz, agentes reales, tope en USD |
 | | `instalacion.py` | `init`, `status`, `uninstall`: hooks, MCP, sync programado |
 | | `ui.py` | La API de la interfaz y su servidor local |
+| | `panel.py` | `soou panel`: el resumen del cerebro en JSON que dibuja el plugin de Orca |
 | | `soou_mcp.py` | El servidor MCP (JSON-RPC por stdio) |
 
 Toda llamada a un agente pasa por `ejecutor.intentar`: reserva presupuesto, toma

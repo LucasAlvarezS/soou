@@ -117,6 +117,7 @@ which is what keeps the imports free of cycles.
 | | `bench_orquestacion.py` | `eval --orquestacion`: automatic agent choice against cheapest and strongest, real agents, USD cap |
 | | `instalacion.py` | `init`, `status`, `uninstall`: hooks, MCP, scheduled sync |
 | | `ui.py` | The interface API and its local server |
+| | `panel.py` | `soou panel`: the brain summary in JSON that the Orca plugin draws |
 | | `soou_mcp.py` | The MCP server (JSON-RPC over stdio) |
 
 Every call to an agent goes through `ejecutor.intentar`: it reserves budget,

@@ -1,0 +1,118 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "soou",
+  "name": "soou",
+  "version": "0.1.0",
+  "description": "Alimenta tu cerebro soou local con los agentes que corre Orca: cuando uno termina, ejecuta `soou sync`. Un panel muestra la actividad del cerebro, su grafo, el uso de los agentes y un mapa en vivo de la orquestación; la barra de estado, lo que soou está haciendo.",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "soou",
+        "title": "soou",
+        "icon": "book",
+        "entry": "src/ui/panel.html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "soou.sync",
+        "title": "soou: sincronizar ahora"
+      },
+      {
+        "id": "soou.showPanel",
+        "title": "soou: mostrar el panel",
+        "action": "sidebar.right.toggle"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "soou",
+        "text": "soou",
+        "icon": "book",
+        "tooltip": "soou",
+        "command": "soou.sync"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "soou.dir",
+        "title": "Carpeta de soou",
+        "description": "La carpeta que contiene soou.py. Mientras esté vacía, el plugin no ejecuta nada.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "python",
+        "title": "Python",
+        "description": "El Python que ejecuta soou: una ruta completa o un nombre del PATH.",
+        "type": "string",
+        "default": "python"
+      },
+      {
+        "key": "sync.onAgentDone",
+        "title": "Sincronizar cuando un agente termina",
+        "description": "Ejecuta `soou sync` al terminar el turno de un agente, para que su sesión llegue al cerebro sin esperar al sync programado.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "sync.minMinutes",
+        "title": "Como máximo un sync cada (minutos)",
+        "description": "Los agentes que terminan casi a la vez comparten un solo sync.",
+        "type": "number",
+        "default": 2,
+        "minimum": 0.5,
+        "maximum": 60
+      },
+      {
+        "key": "status.seconds",
+        "title": "Refrescar la barra de estado cada (segundos)",
+        "type": "integer",
+        "default": 30,
+        "minimum": 5,
+        "maximum": 600
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.before"
+      },
+      {
+        "event": "agent.tool.after"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "history:read"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:write"
+    }
+  ]
+}
